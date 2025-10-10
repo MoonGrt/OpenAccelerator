@@ -8,26 +8,26 @@
 [![License][license-shield]][license-url]
 
 
+
 <!-- PROJECT LOGO -->
 <br />
 <div align="center">
-    <a href="https://github.com/MoonGrt/OpenCNN">
+    <a href="https://github.com/MoonGrt/OpenAccelerator">
     <img src="docs/images/logo.png" alt="Logo" width="80" height="80">
     </a>
-<h3 align="center">OpenCNN</h3>
+<h3 align="center">OpenAccelerator</h3>
     <p align="center">
-    STM32-compatible peripheral & register set modeled in SpinalHDL. Includes a minimal RISC-V SoC demo for integration testing. Designed for reuse in open-source SoC projects with STM32 firmware compatibility.
+    A compact, hardware-oriented implementation of convolutional neural networks (CNNs) and supporting tools for simulation and FPGA/HDL integration.
     <br />
-    <a href="https://github.com/MoonGrt/OpenCNN"><strong>Explore the docs »</strong></a>
+    <a href="https://github.com/MoonGrt/OpenAccelerator"><strong>Explore the docs »</strong></a>
     <br />
-    <a href="https://github.com/MoonGrt/OpenCNN">View Demo</a>
+    <a href="https://github.com/MoonGrt/OpenAccelerator">View Demo</a>
     ·
-    <a href="https://github.com/MoonGrt/OpenCNN/issues">Report Bug</a>
+    <a href="https://github.com/MoonGrt/OpenAccelerator/issues">Report Bug</a>
     ·
-    <a href="https://github.com/MoonGrt/OpenCNN/issues">Request Feature</a>
+    <a href="https://github.com/MoonGrt/OpenAccelerator/issues">Request Feature</a>
     </p>
 </div>
-
 
 
 
@@ -50,19 +50,44 @@
 
 
 
-
-
 <!-- FILE TREE -->
 ## File Tree
 
 ```
 └─ Project
-  ├─ .gitignore
+  ├─ build.sbt
+  ├─ build.sc
   ├─ LICENSE
-  ├─ README.md
-  ├─ README_cn.md
-  └─ /docs/
-
+  ├─ /docs/
+  │ ├─ CNN.md
+  │ └─ LeNet5_README.md
+  ├─ /src/
+  │ ├─ /main/
+  │ │ └─ /scala/
+  │ │   ├─ /cnn/
+  │ │   │ ├─ LeNet5.scala
+  │ │   │ └─ /Component/
+  │ │   │   ├─ Convolution.scala
+  │ │   │   ├─ FullConnection.scala
+  │ │   │   ├─ Matrix.scala
+  │ │   │   ├─ MaxPool.scala
+  │ │   │   ├─ ReLU.scala
+  │ │   │   └─ SystolicArray.scala
+  │ │   ├─ /misc/
+  │ │   │ ├─ Max.scala
+  │ │   │ ├─ MemTools.scala
+  │ │   │ └─ StreamMap.scala
+  │ │   └─ /soc/
+  │ └─ /test/
+  └─ /test/
+    ├─ /project/
+    │ └─ /tang_primer/
+    └─ /software/
+      └─ /cybewithcnn/
+        ├─ linker.ld
+        ├─ Makefile
+        ├─ /libs/
+        └─ /src/
 ```
 
 
@@ -70,8 +95,61 @@
 <!-- ABOUT THE PROJECT -->
 ## About The Project
 
-<p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">[![Product Name Screen Shot][product-screenshot]](https://example.com) Here's a blank template to get started: To avoid retyping too much info. Do a search and replace with your text editor for the following: `github_username`, `repo_name`, `twitter_handle`, `linkedin_username`, `email_client`, `email`, `project_title`, `project_description`</p></body></html>
-<p align="right">(<a href="#top">top</a>)</p>
+### Overview
+
+OpenAccelerator is a research / tooling repository that contains Scala sources, HDL testbenches, weights and dataset examples for building and evaluating CNNs on hardware (FPGA/ASIC) and software simulators. The project mixes Scala (SBT) code, Verilog RTL, scripts and example data to exercise convolution, pooling and fully-connected layers.
+
+This repository is aimed at developers and researchers who want to:
+
+- prototype CNN dataflow in Scala and generate or integrate with Verilog modules
+- simulate CNNs end-to-end using included testbenches and example vectors
+- evaluate resource/weight layouts for hardware accelerators
+
+### Key features
+
+- Scala-based project structure (SBT) with example modules under `src/main/scala`
+- Verilog testbenches and binary memory images under `rtl/` and `LeNet5TestBench.*`
+- Example dataset and weights in `test/LeNet5/` to reproduce experiments
+- Documentation and notebooks in `docs/` and `test/LeNet5/`
+
+### Quick start
+
+Prerequisites
+
+- Java (OpenJDK 8/11/17 recommended)
+- sbt (Scala Build Tool)
+- Verilog simulator (optional) such as ModelSim/iverilog for running HDL testbenches
+
+Build the Scala project
+
+1. From the repository root run:
+
+   sbt compile
+
+Run tests (Scala)
+
+   sbt test
+
+Run/inspect Verilog testbench (optional)
+
+- The `rtl/LeNet5TestBench.v` and accompanying binary memory images in `rtl/` can be run in your HDL simulator. Files include:
+
+  - `LeNet5TestBench.v` — top-level Verilog testbench
+  - `LeNet5TestBench.v_toplevel_inputMem.bin` — input image memory
+  - `LeNet5TestBench.v_toplevel_convWMem.bin` — convolution weights
+  - `LeNet5TestBench.v_toplevel_fcWMem.bin` — fully-connected weights
+
+Refer to `docs/` for more detailed instructions and examples.
+
+### Repository layout
+
+Top-level important folders:
+
+- `src/main/scala/` — Scala sources (cnn, misc, soc)
+- `rtl/` — Verilog testbench and memory images
+- `docs/` — documentation and images
+- `test/LeNet5/` — notebooks and datasets for verification
+- `project/` and `target/` — SBT project files and build artifacts
 
 
 
@@ -104,7 +182,7 @@ Distributed under the MIT License. See `LICENSE` for more information.
 ## Contact
 
 MoonGrt - 1561145394@qq.com
-Project Link: [MoonGrt/OpenCNN](https://github.com/MoonGrt/OpenCNN)
+Project Link: [MoonGrt/OpenAccelerator](https://github.com/MoonGrt/OpenAccelerator)
 <p align="right">(<a href="#top">top</a>)</p>
 
 
@@ -129,14 +207,13 @@ Use this space to list resources you find helpful and would like to give credit 
 
 <!-- MARKDOWN LINKS & IMAGES -->
 <!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-[contributors-shield]: https://img.shields.io/github/contributors/MoonGrt/OpenCNN.svg?style=for-the-badge
-[contributors-url]: https://github.com/MoonGrt/OpenCNN/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/MoonGrt/OpenCNN.svg?style=for-the-badge
-[forks-url]: https://github.com/MoonGrt/OpenCNN/network/members
-[stars-shield]: https://img.shields.io/github/stars/MoonGrt/OpenCNN.svg?style=for-the-badge
-[stars-url]: https://github.com/MoonGrt/OpenCNN/stargazers
-[issues-shield]: https://img.shields.io/github/issues/MoonGrt/OpenCNN.svg?style=for-the-badge
-[issues-url]: https://github.com/MoonGrt/OpenCNN/issues
-[license-shield]: https://img.shields.io/github/license/MoonGrt/OpenCNN.svg?style=for-the-badge
-[license-url]: https://github.com/MoonGrt/OpenCNN/blob/master/LICENSE
-
+[contributors-shield]: https://img.shields.io/github/contributors/MoonGrt/OpenAccelerator.svg?style=for-the-badge
+[contributors-url]: https://github.com/MoonGrt/OpenAccelerator/graphs/contributors
+[forks-shield]: https://img.shields.io/github/forks/MoonGrt/OpenAccelerator.svg?style=for-the-badge
+[forks-url]: https://github.com/MoonGrt/OpenAccelerator/network/members
+[stars-shield]: https://img.shields.io/github/stars/MoonGrt/OpenAccelerator.svg?style=for-the-badge
+[stars-url]: https://github.com/MoonGrt/OpenAccelerator/stargazers
+[issues-shield]: https://img.shields.io/github/issues/MoonGrt/OpenAccelerator.svg?style=for-the-badge
+[issues-url]: https://github.com/MoonGrt/OpenAccelerator/issues
+[license-shield]: https://img.shields.io/github/license/MoonGrt/OpenAccelerator.svg?style=for-the-badge
+[license-url]: https://github.com/MoonGrt/OpenAccelerator/blob/master/LICENSE
