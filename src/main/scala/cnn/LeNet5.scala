@@ -3,6 +3,7 @@ package cnn
 import misc._
 import spinal.core._
 import spinal.lib._
+import spinal.lib.bus.amba3.apb._
 
 /**
  * LeNet-5 CNN Network Configuration
@@ -40,6 +41,7 @@ class SimpleLeNet5(config: LeNet5Config) extends Component {
     val input = slave(Stream(SInt(dataWidth bits)))
     val output = master(Stream(SInt(dataWidth bits)))
   }
+  noIoPrefix()
 
   // ============================================================================
   // Convolution Layer 1: 5×5 -> Output: 24×24
@@ -158,6 +160,7 @@ class LeNet5(config: LeNet5Config) extends Component {
     val input = slave(Stream(SInt(dataWidth bits)))
     val output = master(Stream(UInt(log2Up(numClasses) bits)))
   }
+  noIoPrefix()
 
   // ============================================================================
   // Convolution Layer Steam Map
@@ -308,6 +311,94 @@ class LeNet5(config: LeNet5Config) extends Component {
   io.output.payload := max.io.idx
 }
 
+class LeNet5BlackBox(clk: ClockDomain, config: LeNet5Config) extends BlackBox {
+  import config._
+  setDefinitionName("LeNet5")
+  val io = new Bundle {
+    val clk = in Bool()
+    val reset = in Bool()
+    val EN = in Bool()
+    val kernel = slave(Stream(SInt(dataWidth bits)))
+    val weight = slave(Stream(SInt(weightWidth bits)))
+    val bias = if (useBias) slave(Stream(SInt(biasWidth bits))) else null
+    val input = slave(Stream(SInt(dataWidth bits)))
+    val output = master(Stream(UInt(log2Up(numClasses) bits)))
+  }
+  noIoPrefix()
+  mapClockDomain(clk, clock = io.clk, reset = io.reset)
+}
+
+
+/**
+ * LeNet-5 CNN Network with APB3 Interface
+ */
+case class Apb3LeNet5Config(addressWidth: Int = 8, dataWidth: Int = 32)
+class Apb3LeNet5(apbCfg: Apb3LeNet5Config, lenet5Cfg: LeNet5Config) extends Component {
+  import lenet5Cfg._
+  val io = new Bundle {
+    val apb = slave(Apb3(apbCfg.addressWidth, apbCfg.dataWidth))
+    val kernel = slave(Stream(SInt(dataWidth bits)))
+    val weight = slave(Stream(SInt(weightWidth bits)))
+    val bias = if (useBias) slave(Stream(SInt(biasWidth bits))) else null
+    val input = slave(Stream(SInt(dataWidth bits)))
+    val interrupt = out Bool()
+  }
+  noIoPrefix()
+
+  //---------------------------
+  // 寄存器定义
+  //---------------------------
+  val CR = Reg(UInt(32 bits)) init(0)  // Control Register
+  val SR = Reg(UInt(32 bits)) init(0)  // Status Register
+  val DR = Reg(UInt(32 bits)) init(0)  // Data Register
+
+  // EN信号来自CR bit 0
+  val en = CR(0)
+
+  //---------------------------
+  // LeNet5 核心实例化
+  //---------------------------
+  val lenet5 = new LeNet5(lenet5Cfg)
+
+  lenet5.io.EN := en
+  lenet5.io.kernel << io.kernel
+  lenet5.io.weight << io.weight
+  if (useBias) lenet5.io.bias << io.bias
+  lenet5.io.input << io.input
+
+  //---------------------------
+  // 读取推理结果
+  //---------------------------
+  // 当lenet5输出有效时，捕获结果
+  when(lenet5.io.output.valid) {
+    DR := lenet5.io.output.payload.resize(32)
+    SR(0) := True // 推理完成标志
+  }
+
+  //---------------------------
+  // 中断输出
+  //---------------------------
+  io.interrupt := SR(0) // 当完成时拉高
+
+  //---------------------------
+  // APB3 寄存器映射
+  //---------------------------
+  val apbCtrl = Apb3SlaveFactory(io.apb)
+  // CR 写
+  apbCtrl.write(CR, 0x00)
+  // SR 读（只读）
+  apbCtrl.read(SR, 0x04)
+  // DR 读
+  apbCtrl.read(DR, 0x08)
+  // 可选：写SR清除完成标志
+  apbCtrl.onWrite(0x04){
+    SR(0) := False
+  }
+
+  //---------------------------
+  // TODO: 可以根据需要扩展更多控制位，比如启动、复位、模式选择等
+  //---------------------------
+}
 
 /* ----------------------------------------------------------------------------- */
 /* ---------------------------------- Demo Gen --------------------------------- */
@@ -348,21 +439,30 @@ class LeNet5(config: LeNet5Config) extends Component {
 //   }
 // }
 
+// object Apb3LeNet5Gen {
+//   def main(args: Array[String]): Unit = {
+//     val apbCfg = Apb3LeNet5Config()
+//     val lenet5Cfg = LeNet5Config(
+//       dataWidth = 8,
+//       weightWidth = 8,
+//       biasWidth = 8,
+//       numClasses = 10,
+//       useBias = false,
+//       quantization = false
+//     )
+//     SpinalConfig(targetDirectory = "rtl").generateVerilog(new Apb3LeNet5(apbCfg, lenet5Cfg))
+//   }
+// }
+
+
 /* ---------------------------------------------------------------------------- */
 /* --------------------------------- TestBench -------------------------------- */
 /* ---------------------------------------------------------------------------- */
 /**
  * Test bench for LeNet-5
  */
-class LeNet5TestBench extends Component {
-  val cnn = new LeNet5(LeNet5Config(
-    dataWidth = 8,
-    weightWidth = 8,
-    biasWidth = 8,
-    numClasses = 10,
-    useBias = false,
-    quantization = false
-  ))
+class LeNet5TestBench(config: LeNet5Config) extends Component {
+  val cnn = new LeNet5BlackBox(ClockDomain.current, config)
 
   // ----------------------------
   // Initialize input data Mem
@@ -371,14 +471,14 @@ class LeNet5TestBench extends Component {
   val convWMem = Mem(SInt(8 bits), wordCount = 6*5*5 + 6*5*5*12)
   val fcWMem = Mem(SInt(8 bits), wordCount = 4*4*12*10)
   // Basic calculation test
-  // // MemTools.initMem(inputMem, "test/LeNet5/dataset/png2txt/output/test_bin.txt", "bin")
-  // MemTools.initMem(inputMem, "test/LeNet5/weight/0.txt", "bin")
-  // MemTools.initMem(convWMem, "test/LeNet5/weight/cw.txt", "sdec")
-  // MemTools.initMem(fcWMem, "test/LeNet5/weight/fcw.txt", "sdec")
+  // // MemTools.initMem(inputMem, "nets/LeNet5/dataset/png2txt/output/test_bin.txt", "bin")
+  // MemTools.initMem(inputMem, "nets/LeNet5/weight/0.txt", "bin")
+  // MemTools.initMem(convWMem, "nets/LeNet5/weight/cw.txt", "sdec")
+  // MemTools.initMem(fcWMem, "nets/LeNet5/weight/fcw.txt", "sdec")
   // LeNet-5 calculation test
-  MemTools.initMem(inputMem, "test/LeNet5/test/bar.txt", "bin")
-  MemTools.initMem(convWMem, "test/LeNet5/test/sobel.txt", "sdec")
-  MemTools.initMem(fcWMem, "test/LeNet5/test/fcw.txt", "sdec")
+  MemTools.initMem(inputMem, "nets/LeNet5/test/bar.txt", "bin")
+  MemTools.initMem(convWMem, "nets/LeNet5/test/sobel.txt", "sdec")
+  MemTools.initMem(fcWMem, "nets/LeNet5/test/fcw.txt", "sdec")
 
   // ----------------------------
   // Drive logic
@@ -409,6 +509,16 @@ class LeNet5TestBench extends Component {
 
 object LeNet5TBGen {
   def main(args: Array[String]): Unit = {
-    SpinalConfig(targetDirectory = "rtl").generateVerilog(new LeNet5TestBench)
+    val apbCfg = Apb3LeNet5Config()
+    val lenet5Cfg = LeNet5Config(
+      dataWidth = 8,
+      weightWidth = 8,
+      biasWidth = 8,
+      numClasses = 10,
+      useBias = false,
+      quantization = false
+    )
+    SpinalConfig(targetDirectory = "rtl").generateVerilog(new Apb3LeNet5(apbCfg, lenet5Cfg))
+    SpinalConfig(targetDirectory = "rtl").generateVerilog(new LeNet5TestBench(lenet5Cfg))
   }
 }

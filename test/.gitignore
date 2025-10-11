@@ -1,2 +1,11 @@
 *build/
 *impl/
+*cache/
+*hw/
+*ip_user_files/
+*runs/
+*.sim/
+*.zip
+*vivado*
+*.Xil/
+work/

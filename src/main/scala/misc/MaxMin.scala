@@ -51,10 +51,10 @@ class Min(dataWidth: Int, dataNum: Int, outValue: Boolean = false, outIndex: Boo
 //   }
 // }
 
-object MinGen {
-  def main(args: Array[String]): Unit = {
-    SpinalConfig(targetDirectory = "rtl").generateVerilog(
-      new Min(20, 3, true, true)
-    ).printPruned()
-  }
-}
+// object MinGen {
+//   def main(args: Array[String]): Unit = {
+//     SpinalConfig(targetDirectory = "rtl").generateVerilog(
+//       new Min(20, 3, true, true)
+//     ).printPruned()
+//   }
+// }

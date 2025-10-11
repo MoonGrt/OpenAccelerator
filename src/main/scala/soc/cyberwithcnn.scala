@@ -209,19 +209,19 @@ class cyber(config: cyberConfig) extends Component {
 /* ----------------------------------------------------------------------------- */
 /* ---------------------------------- Demo Gen --------------------------------- */
 /* ----------------------------------------------------------------------------- */
-object cyber {
-  def main(args: Array[String]) {
-    val config =
-      SpinalConfig(verbose = true, targetDirectory = "rtl").dumpWave()
-    val report = config.generateVerilog(
-      InOutWrapper(
-        new cyber(
-          cyberConfig.default.copy(
-            onChipRamSize = 32 kB,
-            onChipRamHexFile = "test/cybewithcnn/build/mem/demo.bin"
-          )
-        )
-      )
-    )
-  }
-}
+// object cyber {
+//   def main(args: Array[String]) {
+//     val config =
+//       SpinalConfig(verbose = true, targetDirectory = "rtl").dumpWave()
+//     val report = config.generateVerilog(
+//       InOutWrapper(
+//         new cyber(
+//           cyberConfig.default.copy(
+//             onChipRamSize = 32 kB,
+//             onChipRamHexFile = "test/cybewithcnn/build/mem/demo.bin"
+//           )
+//         )
+//       )
+//     )
+//   }
+// }
