@@ -30,8 +30,9 @@ bin/
 .cache-main
 
 #User
-.vscode/*
-.metals/*
+.bloop
+.vscode
+.metals
 /*.vhd
 /*.v
 *.cf

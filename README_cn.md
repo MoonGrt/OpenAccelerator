@@ -153,6 +153,21 @@ sbt test
 - `project/`、`target/` — SBT 项目配置与构建产物
 
 
+<!-- 路线图 -->
+## 路线图
+
+- [ ] CNN
+  - Convolution; MaxPooling; ReLU; FullyConnected;
+  - Nets: LeNet5;
+  - TODO: CORDIC; Residual Connections; PE Systolic Array;
+- [ ] Transformer
+  - TODO: Multi-Head Attention; Positional Encoding;
+
+到 [open issues](https://github.com/MoonGrt/OpenAccelerator/issues) 页查看所有请求的功能 （以及已知的问题）。
+
+<p align="right">(<a href="#top">顶部</a>)</p>
+
+
 
 <!-- 贡献 -->
 ## 贡献

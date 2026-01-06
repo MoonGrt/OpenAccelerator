@@ -152,6 +152,20 @@ Top-level important folders:
 - `project/` and `target/` — SBT project files and build artifacts
 
 
+<!-- ROADMAP -->
+## Roadmap
+
+- [ ] CNN
+  - Convolution; MaxPooling; ReLU; FullyConnected;
+  - Nets: LeNet5;
+  - TODO: CORDIC; Residual Connections; PE Systolic Array;
+- [ ] Transformer
+  - TODO: Multi-Head Attention; Positional Encoding;
+
+See the [open issues](https://github.com/MoonGrt/OpenAccelerator/issues) for a full list of proposed features (and known issues).
+
+<p align="right">(<a href="#top">back to top</a>)</p>
+
 
 <!-- CONTRIBUTING -->
 ## Contributing
