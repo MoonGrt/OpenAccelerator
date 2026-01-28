@@ -1,4 +1,4 @@
-package cnn
+package operators.cnn
 
 import misc._
 import spinal.core._

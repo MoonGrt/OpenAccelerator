@@ -1,4 +1,4 @@
-package cnn
+package memory.local
 
 import spinal.core._
 import spinal.lib._

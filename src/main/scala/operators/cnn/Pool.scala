@@ -1,4 +1,6 @@
-package cnn
+package operators.cnn
+
+import memory.local._
 
 import spinal.core._
 import spinal.lib._

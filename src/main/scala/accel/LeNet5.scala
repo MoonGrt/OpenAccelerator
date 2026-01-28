@@ -1,4 +1,8 @@
-package cnn
+package accel
+
+import compute.tile._
+import compute.primitive._
+import operators.cnn._
 
 import misc._
 import spinal.core._

@@ -2,7 +2,7 @@
 // SpinalHDL implementation of a parameterizable 2D output-stationary systolic array
 // Includes: PE (MAC + forwarding), SystolicArray2D, Verilog generator and a simple SpinalSim testbench.
 
-package cnn
+package compute.array
 
 import spinal.core._
 import spinal.lib._

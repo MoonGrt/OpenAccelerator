@@ -1,4 +1,6 @@
-package cnn
+package compute.tile
+
+import memory.local._
 
 import misc._
 import spinal.core._
