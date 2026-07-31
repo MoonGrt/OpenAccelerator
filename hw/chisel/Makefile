@@ -1,0 +1,79 @@
+OPENACCEL_HOME ?= $(abspath ../..)
+-include $(OPENACCEL_HOME)/.config
+TOOL ?= mill
+WAVE ?= $(CONFIG_WAVE)
+DESIGN ?= cnn
+TPU_TILE_M ?= $(if $(CONFIG_TPU_TILE_M),$(CONFIG_TPU_TILE_M),4)
+TPU_TILE_N ?= $(if $(CONFIG_TPU_TILE_N),$(CONFIG_TPU_TILE_N),4)
+TPU_GRID_M ?= $(if $(CONFIG_TPU_GRID_M),$(CONFIG_TPU_GRID_M),2)
+TPU_GRID_N ?= $(if $(CONFIG_TPU_GRID_N),$(CONFIG_TPU_GRID_N),2)
+TPU_MAX_K ?= $(if $(CONFIG_TPU_MAX_K),$(CONFIG_TPU_MAX_K),32)
+BUILD := ../build
+RTL_ROOT := $(BUILD)/rtl/chisel
+WAVE_DIR := $(BUILD)/wave/chisel
+ALL_SCALA_SOURCES := $(shell find src/main/scala -type f -name '*.scala' | sort)
+
+ifeq ($(DESIGN),tpu)
+TOP := TPU
+GENERATOR := accel.TPUElaborate
+DRIVER := $(OPENACCEL_HOME)/hw/common/sim/tpu_main.cpp
+SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
+GENERATOR_ARGS := $(TPU_TILE_M) $(TPU_TILE_N) $(TPU_GRID_M) $(TPU_GRID_N) $(TPU_MAX_K)
+DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
+SCALA_SOURCES := src/main/scala/accel/tpu.scala \
+  src/main/scala/compute/array/SystolicArray.scala
+else ifeq ($(DESIGN),cnn)
+TOP := LeNet5
+GENERATOR := accel.LeNet5Elaborate
+DRIVER := $(OPENACCEL_HOME)/hw/common/sim/cnn_main.cpp
+SHAPE_KEY := fixed
+GENERATOR_ARGS :=
+DRIVER_FLAGS :=
+SCALA_SOURCES := $(filter-out src/main/scala/accel/tpu.scala \
+  src/main/scala/compute/array/SystolicArray.scala,$(ALL_SCALA_SOURCES))
+else
+$(error Unsupported DESIGN=$(DESIGN); use cnn or tpu)
+endif
+
+RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
+RTL := $(RTL_DIR)/$(TOP).sv
+GEN_STAMP := $(RTL_DIR)/.$(TOOL).stamp
+TRACE_MODE := $(if $(filter y,$(WAVE)),trace,notrace)
+CACHE_DIR := $(BUILD)/verilated/chisel/$(DESIGN)/$(SHAPE_KEY)/$(TRACE_MODE)
+OBJ := $(CACHE_DIR)/obj
+SIM := $(OBJ)/V$(TOP)
+TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
+TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
+
+rtl: $(GEN_STAMP)
+
+$(GEN_STAMP): $(SCALA_SOURCES) build.sbt build.mill project/build.properties Makefile
+	@rm -rf $(RTL_DIR)
+	@mkdir -p $(RTL_DIR)
+	@if [ "$(TOOL)" = sbt ]; then \
+	  sbt -batch "runMain $(GENERATOR) $(abspath $(RTL_DIR)) $(GENERATOR_ARGS)"; \
+	else \
+	  mill -i chisel.runMain $(GENERATOR) $(abspath $(RTL_DIR)) $(GENERATOR_ARGS); \
+	fi
+	@test -s $(RTL)
+	@touch $@
+
+$(SIM): $(GEN_STAMP) $(DRIVER) Makefile
+	verilator --lint-only -Wall -Wno-fatal -Wno-UNUSED \
+	  --top-module $(TOP) $(RTL)
+	@rm -rf $(CACHE_DIR)
+	@mkdir -p $(OBJ)
+	verilator --cc --exe --build $(TRACE_FLAGS) -Wall -Wno-fatal -Wno-UNUSED \
+	  --top-module $(TOP) -Mdir $(OBJ) $(RTL) $(DRIVER) $(DRIVER_FLAGS)
+
+verilate: $(SIM)
+	@if [ "$(WAVE)" = y ]; then mkdir -p $(WAVE_DIR); else rm -rf $(WAVE_DIR); fi
+	$(SIM) $(OPENACCEL_HOME) $(TRACE_ARG)
+
+clean:
+	rm -rf $(RTL_ROOT) $(BUILD)/verilated/chisel $(WAVE_DIR)
+
+clean-all: clean
+	rm -rf out target .bloop .metals .scala-build project/target
+
+.PHONY: rtl verilate clean clean-all

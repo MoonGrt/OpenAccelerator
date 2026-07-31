@@ -1,0 +1,90 @@
+{
+  "architecture": "modern-mnist-lenet5-6-16-120-84-10",
+  "seed": 2026,
+  "weight_fraction_bits": [
+    7,
+    7,
+    7,
+    7,
+    7
+  ],
+  "activation_fraction_bits": [
+    5,
+    3,
+    2,
+    2
+  ],
+  "shifts": [
+    9,
+    9,
+    8,
+    7
+  ],
+  "counts": {
+    "kernels": 2550,
+    "weights": 41640,
+    "biases": 236,
+    "shifts": 4
+  },
+  "shapes": {
+    "conv1_weight": [
+      6,
+      1,
+      5,
+      5
+    ],
+    "conv2_weight": [
+      16,
+      6,
+      5,
+      5
+    ],
+    "fc1_weight": [
+      120,
+      256
+    ],
+    "fc2_weight": [
+      84,
+      120
+    ],
+    "fc3_weight": [
+      10,
+      84
+    ],
+    "biases": [
+      6,
+      16,
+      120,
+      84,
+      10
+    ]
+  },
+  "storage": {
+    "kernels.bin": "signed int8; Conv1 then Conv2; O,I,H,W",
+    "weights.bin": "signed int8; FC1,FC2,FC3; output,input",
+    "biases.bin": "little-endian signed int32; Conv1,Conv2,FC1,FC2,FC3",
+    "shifts.bin": "unsigned 6-bit values stored as bytes; Conv1,Conv2,FC1,FC2",
+    "input": "round(pixel*127/255), row-major signed int8 in range 0..127"
+  },
+  "test_indices": [
+    3,
+    2,
+    1,
+    18,
+    4,
+    8,
+    11,
+    0,
+    61,
+    7
+  ],
+  "float_test_accuracy": 0.9897,
+  "int8_test_accuracy": 0.9896,
+  "sha256": {
+    "float_model.npz": "dfa671864e3f2ac8f7af24ec450e87f9c38d8e6e59a657297fa4851283747487",
+    "kernels.bin": "bbcaa2d9186fb3e6011be1dc9bd7509009d7e60aba7ab15f73d2e576ce515b58",
+    "weights.bin": "a6dcd1ad4db49baeb2b1a9e3cc4a2d16c48a58d3e00f2e5d0374dfc41c640ce1",
+    "biases.bin": "835a1a9eb944b8199e4dc5a7b777e67b1ed0f8156fc6aa7fde97699da5fee842",
+    "shifts.bin": "d9cae7ad6446d5ecb2570a7e2d1eb139fbf8eee3fa4f7cfce97ee18a7d13a3c1"
+  }
+}

@@ -1,0 +1,67 @@
+mainmenu "OpenAccel Configuration Menu"
+
+choice
+  prompt "Accelerator design"
+  default CNN
+config CNN
+  bool "LeNet5 CNN"
+config TPU
+  bool "Joinable configurable-grid multi-array TPU"
+endchoice
+
+menu "TPU Physical Configuration"
+depends on TPU
+config TPU_GRID_M
+  int "Systolic-array tile grid rows"
+  range 1 4
+  default 2
+config TPU_GRID_N
+  int "Systolic-array tile grid columns"
+  range 1 4
+  default 2
+config TPU_TILE_M
+  int "Rows per systolic-array tile"
+  range 1 8
+  default 4
+config TPU_TILE_N
+  int "Columns per systolic-array tile"
+  range 1 8
+  default 4
+config TPU_MAX_K
+  int "Maximum reduction depth"
+  range 1 32
+  default 32
+endmenu
+
+choice
+  prompt "HDL backend"
+  default VERILOG
+config VERILOG
+  bool "Verilog/SystemVerilog"
+config CHISEL
+  bool "Chisel"
+config SPINAL
+  bool "Spinal"
+endchoice
+
+menu "Trace & Debug"
+config WAVE
+  bool "Generate VCD waveform"
+  default y
+config DIFFTEST
+  bool "Enable deterministic backend regression checks"
+  default y
+endmenu
+
+menu "Build Options"
+depends on CHISEL || SPINAL
+choice
+  prompt "Scala build tool"
+  depends on CHISEL || SPINAL
+  default MILL
+config MILL
+  bool "mill"
+config SBT
+  bool "sbt"
+endchoice
+endmenu

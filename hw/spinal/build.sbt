@@ -1,0 +1,15 @@
+ThisBuild / scalaVersion := "2.12.18"
+ThisBuild / organization := "org.openchips"
+ThisBuild / version := "0.1.0"
+
+lazy val root = (project in file(".")).settings(
+  name := "OpenAccelSpinal",
+  libraryDependencies ++= Seq(
+    "com.github.spinalhdl" %% "spinalhdl-core" % "1.12.0",
+    "com.github.spinalhdl" %% "spinalhdl-lib" % "1.12.0"
+  ),
+  addCompilerPlugin(
+    "com.github.spinalhdl" %% "spinalhdl-idsl-plugin" % "1.12.0"
+  ),
+  Compile / run / fork := true
+)

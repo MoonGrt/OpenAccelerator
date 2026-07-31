@@ -1,233 +1,158 @@
-**English | [简体中文](README_cn.md)**
-<div id="top"></div>
+# OpenAccel
 
-[![Contributors][contributors-shield]][contributors-url]
-[![Forks][forks-shield]][forks-url]
-[![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
-[![License][license-shield]][license-url]
+[![License](https://img.shields.io/github/license/MoonGrt/OpenAccel.svg)](LICENSE)
+[![Issues](https://img.shields.io/github/issues/MoonGrt/OpenAccel.svg)](https://github.com/MoonGrt/OpenAccel/issues)
 
+OpenAccel is a hardware-acceleration playground with independent
+SystemVerilog, Chisel, and SpinalHDL implementations. It currently provides a
+bit-exact quantized LeNet-5 accelerator and a generation-time configurable,
+joinable systolic-array TPU. Shared files define interfaces, test vectors, and
+transaction-level verification only; one HDL backend never wraps or consumes
+another backend's generated RTL.
 
+## Features
 
-<!-- PROJECT LOGO -->
-<br />
-<div align="center">
-    <a href="https://github.com/MoonGrt/OpenAccelerator">
-    <img src="docs/images/logo.png" alt="Logo" width="80" height="80">
-    </a>
-<h3 align="center">OpenAccelerator</h3>
-    <p align="center">
-    A compact, hardware-oriented implementation of convolutional neural networks (CNNs) and supporting tools for simulation and FPGA/HDL integration.
-    <br />
-    <a href="https://github.com/MoonGrt/OpenAccelerator"><strong>Explore the docs »</strong></a>
-    <br />
-    <a href="https://github.com/MoonGrt/OpenAccelerator">View Demo</a>
-    ·
-    <a href="https://github.com/MoonGrt/OpenAccelerator/issues">Report Bug</a>
-    ·
-    <a href="https://github.com/MoonGrt/OpenAccelerator/issues">Request Feature</a>
-    </p>
-</div>
+- Three independent HDL backends with matching source layouts.
+- Modern MNIST LeNet-5:
+  `Conv6 -> Pool -> Conv16 -> Pool -> FC120 -> FC84 -> FC10`.
+- Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
+  floating-point model.
+- 98.97% floating-point and 98.96% fixed-point accuracy on the complete
+  10,000-image MNIST test set.
+- Shared Verilator regression comparing every int32 logit and final class
+  against a bit-exact C++ golden model.
+- TPU composed from a configurable grid of configurable systolic-array tiles;
+  tiles can execute independently or join into one larger physical array.
+- OpenGPU-style Kconfig flow with `menuconfig`, defconfigs, Mill/sbt selection,
+  backend override, waveform generation, and incremental simulation builds.
 
+## Repository layout
 
-
-<!-- CONTENTS -->
-<details open>
-  <summary>Contents</summary>
-  <ol>
-    <li><a href="#file-tree">File Tree</a></li>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-      </ul>
-    </li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
-</details>
-
-
-
-<!-- FILE TREE -->
-## File Tree
-
-```
-└─ Project
-  ├─ build.sbt
-  ├─ build.sc
-  ├─ LICENSE
-  ├─ /docs/
-  │ ├─ CNN.md
-  │ └─ LeNet5_README.md
-  ├─ /src/
-  │ ├─ /main/
-  │ │ └─ /scala/
-  │ │   ├─ /cnn/
-  │ │   │ ├─ LeNet5.scala
-  │ │   │ └─ /Component/
-  │ │   │   ├─ Convolution.scala
-  │ │   │   ├─ FullConnection.scala
-  │ │   │   ├─ Matrix.scala
-  │ │   │   ├─ MaxPool.scala
-  │ │   │   ├─ ReLU.scala
-  │ │   │   └─ SystolicArray.scala
-  │ │   ├─ /misc/
-  │ │   │ ├─ Max.scala
-  │ │   │ ├─ MemTools.scala
-  │ │   │ └─ StreamMap.scala
-  │ │   └─ /soc/
-  │ └─ /test/
-  └─ /test/
-    ├─ /project/
-    │ └─ /tang_primer/
-    └─ /software/
-      └─ /cybewithcnn/
-        ├─ linker.ld
-        ├─ Makefile
-        ├─ /libs/
-        └─ /src/
+```text
+OpenAccel/
+├── configs/                    # CNN backend defconfigs
+├── docs/                       # LeNet-5 and TPU interface specifications
+├── hw/
+│   ├── common/                 # shared C++ drivers and operator tests
+│   ├── verilog/                # independent SystemVerilog implementation
+│   ├── chisel/                 # independent Chisel implementation
+│   └── spinal/                 # independent SpinalHDL implementation
+├── sw/cnn/LeNet5/
+│   ├── src/                    # training, export, fixed model, verification
+│   ├── params/                 # committed model and quantized parameters
+│   └── dataset/MNIST/          # original MNIST IDX files
+├── scripts/                    # build/configuration integration
+└── tools/                      # Kconfig and fixdep sources
 ```
 
+## LeNet-5
 
+The common hardware top is `LeNet5`. Parameters are streamed once and retained
+across images. For every image, the accelerator emits ten signed int32 logits
+in class order, followed by the winning class. Score and class interfaces both
+support backpressure; equal scores select the lowest class index.
 
-<!-- ABOUT THE PROJECT -->
-## About The Project
+```text
+28x28x1
+  -> Conv 1->6, 5x5 -> ReLU -> MaxPool 2x2
+  -> Conv 6->16, 5x5 -> ReLU -> MaxPool 2x2
+  -> FC 256->120 -> ReLU
+  -> FC 120->84  -> ReLU
+  -> FC 84->10
+```
 
-### Overview
+See [the LeNet-5 interface contract](docs/LENET5_INTERFACE.md) and
+[software-model guide](sw/cnn/LeNet5/README.md) for stream ordering,
+quantization, training, and parameter formats.
 
-OpenAccelerator is a research / tooling repository that contains Scala sources, HDL testbenches, weights and dataset examples for building and evaluating CNNs on hardware (FPGA/ASIC) and software simulators. The project mixes Scala (SBT) code, Verilog RTL, scripts and example data to exercise convolution, pooling and fully-connected layers.
+## TPU
 
-This repository is aimed at developers and researchers who want to:
+The TPU has two generation-time configuration levels:
 
-- prototype CNN dataflow in Scala and generate or integrate with Verilog modules
-- simulate CNNs end-to-end using included testbenches and example vectors
-- evaluate resource/weight layouts for hardware accelerators
+- `TPU_TILE_M` / `TPU_TILE_N`: PE dimensions of each systolic-array tile.
+- `TPU_GRID_M` / `TPU_GRID_N`: physical tile-grid dimensions.
+- `TPU_MAX_K`: maximum runtime reduction depth.
 
-### Key features
+Each lane can run an independent matrix multiplication. Lane 0 can instead
+join the full tile grid into one continuous output-stationary array. Runtime
+configuration selects active `M`, `N`, and `K` within the generated physical
+limits. See [the TPU interface contract](docs/TPU_INTERFACE.md).
 
-- Scala-based project structure (SBT) with example modules under `src/main/scala`
-- Verilog testbenches and binary memory images under `rtl/` and `LeNet5TestBench.*`
-- Example dataset and weights in `test/LeNet5/` to reproduce experiments
-- Documentation and notebooks in `docs/` and `test/LeNet5/`
+## Requirements
 
-### Quick start
+- GNU Make, GCC/G++, Flex, Bison, and ncurses development headers.
+- Verilator for lint and shared simulation.
+- Java plus Mill or sbt for Chisel and SpinalHDL.
+- GTKWave to open generated VCD files.
+- Python, NumPy, and PyTorch only for retraining or full software verification.
 
-Prerequisites
+## Configure and build
 
-- Java (OpenJDK 8/11/17 recommended)
-- sbt (Scala Build Tool)
-- Verilog simulator (optional) such as ModelSim/iverilog for running HDL testbenches
+Select a checked-in CNN configuration:
 
-Build the Scala project
+```bash
+make cnn_verilog_defconfig
+# or: make cnn_chisel_defconfig
+# or: make cnn_spinal_defconfig
 
-1. From the repository root run:
+make menuconfig              # optional interactive changes
+make rtl                     # prepare/generate RTL
+make run WAVE=n              # lint, build, and run the selected regression
+```
 
-   sbt compile
+The command line can temporarily override `.config`:
 
-Run tests (Scala)
+```bash
+make run DESIGN=cnn BACKEND=verilog WAVE=n
+make run DESIGN=cnn BACKEND=chisel TOOL=mill WAVE=n
+make run DESIGN=cnn BACKEND=spinal TOOL=sbt WAVE=n
 
-   sbt test
+make run DESIGN=tpu BACKEND=spinal TOOL=mill \
+  TPU_TILE_M=4 TPU_TILE_N=4 TPU_GRID_M=2 TPU_GRID_N=3 TPU_MAX_K=32 WAVE=n
+```
 
-Run/inspect Verilog testbench (optional)
+Build outputs are separated by backend, design, physical TPU shape, and trace
+mode. Repeating an unchanged `make run` reuses generated RTL and the Verilator
+executable.
 
-- The `rtl/LeNet5TestBench.v` and accompanying binary memory images in `rtl/` can be run in your HDL simulator. Files include:
+## Waveforms
 
-  - `LeNet5TestBench.v` — top-level Verilog testbench
-  - `LeNet5TestBench.v_toplevel_inputMem.bin` — input image memory
-  - `LeNet5TestBench.v_toplevel_convWMem.bin` — convolution weights
-  - `LeNet5TestBench.v_toplevel_fcWMem.bin` — fully-connected weights
+Enable `Generate VCD waveform` in `menuconfig`, or override it directly:
 
-Refer to `docs/` for more detailed instructions and examples.
+```bash
+make run BACKEND=verilog DESIGN=cnn WAVE=y
+make wave
+```
 
-### Repository layout
+Waveforms are written to `hw/build/wave/<backend>/LeNet5.vcd` or
+`hw/build/wave/<backend>/TPU.vcd`. The top-level `wave` target runs the selected
+simulation and then opens its trace with GTKWave.
 
-Top-level important folders:
+## Software model
 
-- `src/main/scala/` — Scala sources (cnn, misc, soc)
-- `rtl/` — Verilog testbench and memory images
-- `docs/` — documentation and images
-- `test/LeNet5/` — notebooks and datasets for verification
-- `project/` and `target/` — SBT project files and build artifacts
+Ordinary hardware regression uses committed parameters and does not invoke
+PyTorch or access the network. Reproduce or verify the model explicitly from
+its own directory:
 
+```bash
+python3 -m pip install -r sw/cnn/LeNet5/requirements.txt
+make -C sw/cnn/LeNet5 train
+make -C sw/cnn/LeNet5 export
+make -C sw/cnn/LeNet5 verify
+```
 
-<!-- ROADMAP -->
-## Roadmap
+## Cleaning
 
-- [ ] CNN
-  - Convolution; MaxPooling; ReLU; FullyConnected;
-  - Nets: LeNet5;
-  - TODO: CORDIC; Residual Connections; PE Systolic Array;
-- [ ] Transformer
-  - TODO: Multi-Head Attention; Positional Encoding;
+```bash
+make clean
+make clean-all
+```
 
-See the [open issues](https://github.com/MoonGrt/OpenAccelerator/issues) for a full list of proposed features (and known issues).
+`clean` removes normal RTL, Verilator, waveform, and software-report outputs.
+`clean-all` additionally removes Mill, sbt, Chisel, and SpinalHDL intermediate
+directories. Neither target deletes the MNIST IDX files or committed model
+parameters.
 
-<p align="right">(<a href="#top">back to top</a>)</p>
-
-
-<!-- CONTRIBUTING -->
-## Contributing
-
-Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
-
-If you have a suggestion that would make this better, please fork the repo and create a pull request. You can also simply open an issue with the tag "enhancement".
-Don't forget to give the project a star! Thanks again!
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-<p align="right">(<a href="#top">top</a>)</p>
-
-
-
-<!-- LICENSE -->
 ## License
 
-Distributed under the MIT License. See `LICENSE` for more information.
-<p align="right">(<a href="#top">top</a>)</p>
-
-
-
-<!-- CONTACT -->
-## Contact
-
-MoonGrt - 1561145394@qq.com
-Project Link: [MoonGrt/OpenAccelerator](https://github.com/MoonGrt/OpenAccelerator)
-<p align="right">(<a href="#top">top</a>)</p>
-
-
-
-<!-- ACKNOWLEDGMENTS -->
-## Acknowledgments
-
-Use this space to list resources you find helpful and would like to give credit to. I've included a few of my favorites to kick things off!
-
-* [Choose an Open Source License](https://choosealicense.com)
-* [GitHub Emoji Cheat Sheet](https://www.webpagefx.com/tools/emoji-cheat-sheet)
-* [Malven's Flexbox Cheatsheet](https://flexbox.malven.co/)
-* [Malven's Grid Cheatsheet](https://grid.malven.co/)
-* [Img Shields](https://shields.io)
-* [GitHub Pages](https://pages.github.com)
-* [Font Awesome](https://fontawesome.com)
-* [React Icons](https://react-icons.github.io/react-icons/search)
-<p align="right">(<a href="#top">top</a>)</p>
-
-
-
-
-<!-- MARKDOWN LINKS & IMAGES -->
-<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-[contributors-shield]: https://img.shields.io/github/contributors/MoonGrt/OpenAccelerator.svg?style=for-the-badge
-[contributors-url]: https://github.com/MoonGrt/OpenAccelerator/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/MoonGrt/OpenAccelerator.svg?style=for-the-badge
-[forks-url]: https://github.com/MoonGrt/OpenAccelerator/network/members
-[stars-shield]: https://img.shields.io/github/stars/MoonGrt/OpenAccelerator.svg?style=for-the-badge
-[stars-url]: https://github.com/MoonGrt/OpenAccelerator/stargazers
-[issues-shield]: https://img.shields.io/github/issues/MoonGrt/OpenAccelerator.svg?style=for-the-badge
-[issues-url]: https://github.com/MoonGrt/OpenAccelerator/issues
-[license-shield]: https://img.shields.io/github/license/MoonGrt/OpenAccelerator.svg?style=for-the-badge
-[license-url]: https://github.com/MoonGrt/OpenAccelerator/blob/master/LICENSE
+Distributed under the [MIT License](LICENSE).

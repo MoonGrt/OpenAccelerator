@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#eaf2fb"/>
+    </linearGradient>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#1666ba"/>
+    </marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#d06b13"/>
+    </marker>
+    <style>
+      .title { font: 700 40px sans-serif; fill: #10263d; }
+      .subtitle { font: 22px sans-serif; fill: #47627d; }
+      .panel { fill: #fff; stroke: #7695b5; stroke-width: 2; rx: 18; }
+      .lane { fill: #e9f3ff; stroke: #397ebd; stroke-width: 2; rx: 12; }
+      .tile { fill: #f6fbff; stroke: #1e649f; stroke-width: 3; rx: 15; }
+      .tile-head { fill: #1e649f; }
+      .tile-title { font: 700 18px sans-serif; fill: #fff; }
+      .label { font: 600 20px sans-serif; fill: #173753; }
+      .small { font: 17px sans-serif; fill: #49657f; }
+      .pe { fill: #d5ebff; stroke: #75a8d3; stroke-width: 1.5; rx: 5; }
+      .pe-text { font: 700 15px sans-serif; fill: #225a88; text-anchor: middle; }
+      .a-line { stroke: #1666ba; stroke-width: 5; fill: none; marker-end: url(#arrow-blue); }
+      .b-line { stroke: #d06b13; stroke-width: 5; fill: none; marker-end: url(#arrow-orange); }
+      .control { stroke: #73869a; stroke-width: 2; stroke-dasharray: 8 6; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <text x="70" y="65" class="title">Two-Level Configurable Tile-Grid TPU</text>
+  <text x="70" y="100" class="subtitle">TILE_M×TILE_N PEs per tile • GRID_M×GRID_N tiles • default 4×4 tile, 2×2 grid shown</text>
+
+  <rect x="55" y="140" width="270" height="750" class="panel"/>
+  <text x="80" y="185" class="small">Active ready/valid lanes</text>
+  <g transform="translate(80 220)">
+    <rect width="220" height="120" class="lane"/>
+    <text x="20" y="35" class="label">lane0</text>
+    <text x="20" y="65" class="small">cfg_m/n/k + cfg_join</text>
+    <text x="20" y="92" class="small">A, B, start, C</text>
+  </g>
+  <g transform="translate(80 370)">
+    <rect width="220" height="105" class="lane"/>
+    <text x="20" y="35" class="label">tile1 lane</text>
+    <text x="20" y="66" class="small">cfg, A, B, start, C</text>
+  </g>
+  <g transform="translate(80 505)">
+    <rect width="220" height="105" class="lane"/>
+    <text x="20" y="35" class="label">tile2 lane</text>
+    <text x="20" y="66" class="small">cfg, A, B, start, C</text>
+  </g>
+  <g transform="translate(80 640)">
+    <rect width="220" height="105" class="lane"/>
+    <text x="20" y="35" class="label">tile3 lane</text>
+    <text x="20" y="66" class="small">cfg, A, B, start, C</text>
+  </g>
+  <text x="80" y="800" class="small">Independent:</text>
+  <text x="80" y="828" class="small">GRID_M×GRID_N jobs</text>
+  <text x="80" y="858" class="small">Joined: lane0 owns full grid</text>
+
+  <rect x="370" y="140" width="1165" height="750" class="panel"/>
+  <text x="405" y="180" class="label">Generated tile grid: scheduler, compact A/B banks, result mux</text>
+  <path d="M325 280 H400" class="control"/>
+  <path d="M325 422 H400" class="control"/>
+  <path d="M325 557 H400" class="control"/>
+  <path d="M325 692 H400" class="control"/>
+
+  <g transform="translate(445 225)">
+    <rect width="430" height="270" class="tile"/>
+    <path d="M15 0 H415 Q430 0 430 15 V50 H0 V15 Q0 0 15 0" class="tile-head"/>
+    <text x="22" y="34" class="tile-title">tile0 • top-left • SystolicArray</text>
+    <g transform="translate(65 80)">
+      <rect x="0" y="0" width="55" height="42" class="pe"/><text x="27" y="27" class="pe-text">PE</text>
+      <rect x="75" y="0" width="55" height="42" class="pe"/><text x="102" y="27" class="pe-text">PE</text>
+      <rect x="150" y="0" width="55" height="42" class="pe"/><text x="177" y="27" class="pe-text">PE</text>
+      <rect x="225" y="0" width="55" height="42" class="pe"/><text x="252" y="27" class="pe-text">PE</text>
+      <rect x="0" y="62" width="55" height="42" class="pe"/><text x="27" y="89" class="pe-text">PE</text>
+      <rect x="75" y="62" width="55" height="42" class="pe"/><text x="102" y="89" class="pe-text">PE</text>
+      <rect x="150" y="62" width="55" height="42" class="pe"/><text x="177" y="89" class="pe-text">PE</text>
+      <rect x="225" y="62" width="55" height="42" class="pe"/><text x="252" y="89" class="pe-text">PE</text>
+      <text x="140" y="148" class="small" text-anchor="middle">… 4×4 output-stationary PEs …</text>
+    </g>
+  </g>
+
+  <g transform="translate(1030 225)">
+    <rect width="430" height="270" class="tile"/>
+    <path d="M15 0 H415 Q430 0 430 15 V50 H0 V15 Q0 0 15 0" class="tile-head"/>
+    <text x="22" y="34" class="tile-title">tile1 • top-right • SystolicArray</text>
+    <g transform="translate(65 80)">
+      <rect x="0" y="0" width="55" height="42" class="pe"/><text x="27" y="27" class="pe-text">PE</text>
+      <rect x="75" y="0" width="55" height="42" class="pe"/><text x="102" y="27" class="pe-text">PE</text>
+      <rect x="150" y="0" width="55" height="42" class="pe"/><text x="177" y="27" class="pe-text">PE</text>
+      <rect x="225" y="0" width="55" height="42" class="pe"/><text x="252" y="27" class="pe-text">PE</text>
+      <rect x="0" y="62" width="55" height="42" class="pe"/><text x="27" y="89" class="pe-text">PE</text>
+      <rect x="75" y="62" width="55" height="42" class="pe"/><text x="102" y="89" class="pe-text">PE</text>
+      <rect x="150" y="62" width="55" height="42" class="pe"/><text x="177" y="89" class="pe-text">PE</text>
+      <rect x="225" y="62" width="55" height="42" class="pe"/><text x="252" y="89" class="pe-text">PE</text>
+      <text x="140" y="148" class="small" text-anchor="middle">… 4×4 output-stationary PEs …</text>
+    </g>
+  </g>
+
+  <g transform="translate(445 570)">
+    <rect width="430" height="270" class="tile"/>
+    <path d="M15 0 H415 Q430 0 430 15 V50 H0 V15 Q0 0 15 0" class="tile-head"/>
+    <text x="22" y="34" class="tile-title">tile2 • bottom-left • SystolicArray</text>
+    <g transform="translate(65 80)">
+      <rect x="0" y="0" width="55" height="42" class="pe"/><text x="27" y="27" class="pe-text">PE</text>
+      <rect x="75" y="0" width="55" height="42" class="pe"/><text x="102" y="27" class="pe-text">PE</text>
+      <rect x="150" y="0" width="55" height="42" class="pe"/><text x="177" y="27" class="pe-text">PE</text>
+      <rect x="225" y="0" width="55" height="42" class="pe"/><text x="252" y="27" class="pe-text">PE</text>
+      <rect x="0" y="62" width="55" height="42" class="pe"/><text x="27" y="89" class="pe-text">PE</text>
+      <rect x="75" y="62" width="55" height="42" class="pe"/><text x="102" y="89" class="pe-text">PE</text>
+      <rect x="150" y="62" width="55" height="42" class="pe"/><text x="177" y="89" class="pe-text">PE</text>
+      <rect x="225" y="62" width="55" height="42" class="pe"/><text x="252" y="89" class="pe-text">PE</text>
+      <text x="140" y="148" class="small" text-anchor="middle">… 4×4 output-stationary PEs …</text>
+    </g>
+  </g>
+
+  <g transform="translate(1030 570)">
+    <rect width="430" height="270" class="tile"/>
+    <path d="M15 0 H415 Q430 0 430 15 V50 H0 V15 Q0 0 15 0" class="tile-head"/>
+    <text x="22" y="34" class="tile-title">tile3 • bottom-right • SystolicArray</text>
+    <g transform="translate(65 80)">
+      <rect x="0" y="0" width="55" height="42" class="pe"/><text x="27" y="27" class="pe-text">PE</text>
+      <rect x="75" y="0" width="55" height="42" class="pe"/><text x="102" y="27" class="pe-text">PE</text>
+      <rect x="150" y="0" width="55" height="42" class="pe"/><text x="177" y="27" class="pe-text">PE</text>
+      <rect x="225" y="0" width="55" height="42" class="pe"/><text x="252" y="27" class="pe-text">PE</text>
+      <rect x="0" y="62" width="55" height="42" class="pe"/><text x="27" y="89" class="pe-text">PE</text>
+      <rect x="75" y="62" width="55" height="42" class="pe"/><text x="102" y="89" class="pe-text">PE</text>
+      <rect x="150" y="62" width="55" height="42" class="pe"/><text x="177" y="89" class="pe-text">PE</text>
+      <rect x="225" y="62" width="55" height="42" class="pe"/><text x="252" y="89" class="pe-text">PE</text>
+      <text x="140" y="148" class="small" text-anchor="middle">… 4×4 output-stationary PEs …</text>
+    </g>
+  </g>
+
+  <path d="M875 360 H1015" class="a-line"/>
+  <text x="945" y="345" class="small" text-anchor="middle">A right boundary</text>
+  <path d="M875 705 H1015" class="a-line"/>
+  <text x="945" y="690" class="small" text-anchor="middle">A right boundary</text>
+  <path d="M660 495 V555" class="b-line"/>
+  <text x="675" y="535" class="small">B bottom</text>
+  <path d="M1245 495 V555" class="b-line"/>
+  <text x="1260" y="535" class="small">B bottom</text>
+
+  <rect x="390" y="915" width="1140" height="55" fill="#e8f1fa" stroke="#9ab0c6" rx="12"/>
+  <text x="420" y="949" class="label">Joined lane0: global skew → GRID_M×GRID_N accumulator regions → row-major C output</text>
+</svg>

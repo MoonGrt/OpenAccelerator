@@ -1,0 +1,64 @@
+OPENACCEL_HOME ?= $(abspath ../..)
+-include $(OPENACCEL_HOME)/.config
+WAVE ?= $(CONFIG_WAVE)
+DESIGN ?= cnn
+TPU_TILE_M ?= $(if $(CONFIG_TPU_TILE_M),$(CONFIG_TPU_TILE_M),4)
+TPU_TILE_N ?= $(if $(CONFIG_TPU_TILE_N),$(CONFIG_TPU_TILE_N),4)
+TPU_GRID_M ?= $(if $(CONFIG_TPU_GRID_M),$(CONFIG_TPU_GRID_M),2)
+TPU_GRID_N ?= $(if $(CONFIG_TPU_GRID_N),$(CONFIG_TPU_GRID_N),2)
+TPU_MAX_K ?= $(if $(CONFIG_TPU_MAX_K),$(CONFIG_TPU_MAX_K),32)
+BUILD := ../build
+RTL_ROOT := $(BUILD)/rtl/verilog
+ALL_RTL_SOURCES := $(shell find vsrc -type f -name '*.sv' | sort)
+WAVE_DIR := $(BUILD)/wave/verilog
+
+ifeq ($(DESIGN),tpu)
+TOP := TPU
+DRIVER := $(OPENACCEL_HOME)/hw/common/sim/tpu_main.cpp
+SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
+VERILATOR_PARAMS := -GTILE_M=$(TPU_TILE_M) -GTILE_N=$(TPU_TILE_N) -GGRID_M=$(TPU_GRID_M) -GGRID_N=$(TPU_GRID_N) -GMAX_K=$(TPU_MAX_K)
+DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
+RTL_SOURCES := vsrc/accel/tpu.sv vsrc/compute/array/SystolicArray.sv
+else ifeq ($(DESIGN),cnn)
+TOP := LeNet5
+DRIVER := $(OPENACCEL_HOME)/hw/common/sim/cnn_main.cpp
+SHAPE_KEY := fixed
+VERILATOR_PARAMS :=
+DRIVER_FLAGS :=
+RTL_SOURCES := $(filter-out vsrc/accel/tpu.sv \
+  vsrc/compute/array/SystolicArray.sv,$(ALL_RTL_SOURCES))
+else
+$(error Unsupported DESIGN=$(DESIGN); use cnn or tpu)
+endif
+
+RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
+RTL_FILES := $(patsubst vsrc/%,$(RTL_DIR)/%,$(RTL_SOURCES))
+TRACE_MODE := $(if $(filter y,$(WAVE)),trace,notrace)
+CACHE_DIR := $(BUILD)/verilated/verilog/$(DESIGN)/$(SHAPE_KEY)/$(TRACE_MODE)
+OBJ := $(CACHE_DIR)/obj
+SIM := $(OBJ)/V$(TOP)
+TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
+TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
+
+rtl: $(RTL_FILES)
+
+$(RTL_DIR)/%: vsrc/%
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(SIM): $(RTL_FILES) $(DRIVER) Makefile
+	verilator --lint-only -Wall -Wno-fatal -Wno-UNUSED -Wno-BLKSEQ \
+	  --top-module $(TOP) $(VERILATOR_PARAMS) $(RTL_FILES)
+	@rm -rf $(CACHE_DIR)
+	@mkdir -p $(OBJ)
+	verilator --cc --exe --build $(TRACE_FLAGS) -Wall -Wno-fatal -Wno-UNUSED -Wno-BLKSEQ \
+	  --top-module $(TOP) $(VERILATOR_PARAMS) -Mdir $(OBJ) $(RTL_FILES) $(DRIVER) $(DRIVER_FLAGS)
+
+verilate: $(SIM)
+	@if [ "$(WAVE)" = y ]; then mkdir -p $(WAVE_DIR); else rm -rf $(WAVE_DIR); fi
+	$(SIM) $(OPENACCEL_HOME) $(TRACE_ARG)
+
+clean:
+	rm -rf $(RTL_ROOT) $(BUILD)/verilated/verilog $(WAVE_DIR)
+
+.PHONY: rtl verilate clean
