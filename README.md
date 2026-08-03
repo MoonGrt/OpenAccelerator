@@ -26,6 +26,28 @@ another backend's generated RTL.
 - OpenGPU-style Kconfig flow with `menuconfig`, defconfigs, Mill/sbt selection,
   backend override, waveform generation, and incremental simulation builds.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    CFG["Kconfig / Make"] --> V["SystemVerilog<br/>CNN + TPU"]
+    CFG --> C["Chisel<br/>CNN + TPU"]
+    CFG --> S["SpinalHDL<br/>CNN + TPU"]
+
+    SPEC["Common interfaces<br/>and test vectors"] -. contract .-> V
+    SPEC -. contract .-> C
+    SPEC -. contract .-> S
+
+    V --> SIM["Shared Verilator<br/>regression"]
+    C --> SIM
+    S --> SIM
+    GOLDEN["C++ bit-exact<br/>golden models"] --> SIM
+```
+
+The three HDL paths implement the same external contracts independently. They
+share configuration, vectors, and verification infrastructure, but no backend
+uses another backend's source code or generated RTL.
+
 ## Repository layout
 
 ```text
@@ -52,6 +74,8 @@ across images. For every image, the accelerator emits ten signed int32 logits
 in class order, followed by the winning class. Score and class interfaces both
 support backpressure; equal scores select the lowest class index.
 
+![LeNet-5 CNN data flow](docs/images/cnn-overview.svg)
+
 ```text
 28x28x1
   -> Conv 1->6, 5x5 -> ReLU -> MaxPool 2x2
@@ -77,6 +101,8 @@ Each lane can run an independent matrix multiplication. Lane 0 can instead
 join the full tile grid into one continuous output-stationary array. Runtime
 configuration selects active `M`, `N`, and `K` within the generated physical
 limits. See [the TPU interface contract](docs/TPU_INTERFACE.md).
+
+![Configurable tiled TPU](docs/images/tpu-overview.svg)
 
 ## Requirements
 
