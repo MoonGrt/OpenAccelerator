@@ -53,6 +53,10 @@ run:
 	@if [ "$(ACCEL_DESIGN)" = cnn ]; then $(MAKE) -C common run; fi
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(TPU_PARAMS) verilate
 
+operator-test:
+	$(MAKE) -C common run
+	$(MAKE) -C $(HDL_BACKEND) DESIGN=operators TOOL=$(TOOL) WAVE=n verilate
+
 wave:
 	$(eval WAVE_TOP := $(if $(filter tpu,$(ACCEL_DESIGN)),TPU,LeNet5))
 	@test -s build/wave/$(HDL_BACKEND)/$(WAVE_TOP).vcd || { \
@@ -72,4 +76,4 @@ clean-all: clean
 	$(MAKE) -C chisel clean-all
 	$(MAKE) -C spinal clean-all
 
-.PHONY: rtl verilate run wave clean clean-all
+.PHONY: rtl verilate run operator-test wave clean clean-all

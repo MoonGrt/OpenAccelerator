@@ -3,17 +3,17 @@ module SystolicPE #(
   parameter WEIGHT_WIDTH = 8,
   parameter ACCUMULATOR_WIDTH = 32
 ) (
-  input  wire                               clk,
-  input  wire                               reset,
-  input  wire                               clear,
+  input  wire                                clk,
+  input  wire                                reset,
+  input  wire                                clear,
   input  wire signed [DATA_WIDTH-1:0]        a_in,
-  input  wire                               a_valid_in,
+  input  wire                                a_valid_in,
   input  wire signed [WEIGHT_WIDTH-1:0]      b_in,
-  input  wire                               b_valid_in,
+  input  wire                                b_valid_in,
   output reg  signed [DATA_WIDTH-1:0]        a_out,
-  output reg                                a_valid_out,
+  output reg                                 a_valid_out,
   output reg  signed [WEIGHT_WIDTH-1:0]      b_out,
-  output reg                                b_valid_out,
+  output reg                                 b_valid_out,
   output reg  signed [ACCUMULATOR_WIDTH-1:0] accumulator
 );
   wire signed [DATA_WIDTH+WEIGHT_WIDTH-1:0] product = a_in * b_in;
@@ -47,17 +47,17 @@ module SystolicArray #(
   parameter ACCUMULATOR_WIDTH = 32,
   parameter EXPORT_BOUNDARY = 0
 ) (
-  input  wire                               clk,
-  input  wire                               reset,
-  input  wire                               clear,
+  input  wire                                clk,
+  input  wire                                reset,
+  input  wire                                clear,
   input  wire signed [DATA_WIDTH-1:0]        a_left [0:ROWS-1],
-  input  wire                               a_valid [0:ROWS-1],
+  input  wire                                a_valid [0:ROWS-1],
   input  wire signed [WEIGHT_WIDTH-1:0]      b_top [0:COLS-1],
-  input  wire                               b_valid [0:COLS-1],
+  input  wire                                b_valid [0:COLS-1],
   output wire signed [DATA_WIDTH-1:0]        a_right [0:ROWS-1],
-  output wire                               a_valid_right [0:ROWS-1],
+  output wire                                a_valid_right [0:ROWS-1],
   output wire signed [WEIGHT_WIDTH-1:0]      b_bottom [0:COLS-1],
-  output wire                               b_valid_bottom [0:COLS-1],
+  output wire                                b_valid_bottom [0:COLS-1],
   output wire signed [ACCUMULATOR_WIDTH-1:0] result [0:ROWS-1][0:COLS-1]
 );
   wire signed [DATA_WIDTH-1:0] a_pipe [0:ROWS-1][0:COLS];

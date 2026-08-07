@@ -39,6 +39,7 @@ help:
 	@echo "  cnn_{verilog,chisel,spinal}_defconfig"
 	@echo "  menuconfig / savedefconfig"
 	@echo "  build / rtl / verilate / run / wave"
+	@echo "  operators BACKEND=<backend> / operators-all"
 	@echo "  clean / clean-all / distclean"
 
 distclean: clean-all

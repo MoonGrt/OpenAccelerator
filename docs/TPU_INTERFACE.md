@@ -2,6 +2,13 @@
 
 ![两层可配置 TPU 框图](tpu-block-diagram.png)
 
+默认 `2×2` tile 网格、每个 tile 为 `4×4 PE` 的纯阵列结构如下：
+
+![TPU 2×2 tile 网格与 4×4 PE 阵列](images/tpu-2x2-4x4.svg)
+
+与该独立/拼接架构相关的论文和差异对比见
+[可重构脉动阵列论文索引](paper/README.md)。
+
 三种 HDL 后端分别独立实现相同的有符号矩阵乘法加速器，顶层均为
 `TPU`，使用共享的 `clk` 和高有效同步 `reset`。
 

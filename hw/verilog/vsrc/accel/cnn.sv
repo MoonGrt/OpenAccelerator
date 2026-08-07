@@ -46,7 +46,6 @@ module LeNet5 (
 
   integer kernel_count, weight_count, bias_count, shift_count, image_count;
   integer oc, row, col, tap, neuron, score_count;
-  integer ic, kr, kc;
   reg signed [31:0] accumulator;
   reg signed [31:0] best_score;
   reg [3:0] best_class;
@@ -64,74 +63,132 @@ module LeNet5 (
   assign output_valid = state == S_OUTPUT;
   assign output_payload = best_class;
 
-  reg signed [7:0] mac_lhs;
-  reg signed [7:0] mac_rhs;
-  wire signed [15:0] product = mac_lhs * mac_rhs;
-  wire signed [31:0] mac_next = accumulator + {{16{product[15]}}, product};
+  wire convolution_active = state == S_CONV1 || state == S_CONV2;
+  wire fully_connected_active = state == S_FC1 || state == S_FC2 || state == S_FC3;
+  wire second_convolution = state == S_CONV2;
+
+  wire [12:0] window_address;
+  LeNet5WindowBuffer window_buffer (
+    .second_layer(second_convolution),
+    .row(row[4:0]),
+    .col(col[4:0]),
+    .tap(tap[7:0]),
+    .address(window_address)
+  );
+
+  wire [11:0] kernel_address;
+  LeNet5StreamMap kernel_map (
+    .second_layer(second_convolution),
+    .output_channel(oc[3:0]),
+    .tap(tap[7:0]),
+    .address(kernel_address)
+  );
+
+  reg signed [7:0] convolution_lhs;
+  reg signed [7:0] convolution_rhs;
+  wire signed [31:0] convolution_next;
+  LeNet5Convolution convolution_mac (
+    .acc(accumulator),
+    .lhs(convolution_lhs),
+    .rhs(convolution_rhs),
+    .next(convolution_next)
+  );
+
+  reg signed [7:0] fully_connected_value;
+  reg signed [7:0] fully_connected_weight;
+  wire signed [31:0] fully_connected_next;
+  LeNet5FullConnect fully_connected_mac (
+    .acc(accumulator),
+    .value(fully_connected_value),
+    .weight(fully_connected_weight),
+    .next(fully_connected_next)
+  );
+
+  wire signed [31:0] mac_next = convolution_active ? convolution_next :
+                                  fully_connected_active ? fully_connected_next :
+                                  accumulator;
+
+  reg [5:0] activation_shift;
+  wire signed [7:0] activated_value;
+  LeNet5Activation activation (
+    .value(mac_next),
+    .shift(activation_shift),
+    .result(activated_value)
+  );
 
   always @(*) begin
-    mac_lhs = 0;
-    mac_rhs = 0;
+    convolution_lhs = 0;
+    convolution_rhs = 0;
+    fully_connected_value = 0;
+    fully_connected_weight = 0;
+    activation_shift = 0;
     case (state)
       S_CONV1: begin
-        mac_lhs = image[(row + tap / 5) * 28 + col + tap % 5];
-        mac_rhs = kernels[oc * 25 + tap];
+        convolution_lhs = image[window_address[9:0]];
+        convolution_rhs = kernels[kernel_address];
+        activation_shift = shifts[0];
       end
       S_CONV2: begin
-        ic = tap / 25; kr = (tap % 25) / 5; kc = tap % 5;
-        mac_lhs = pool1[ic * 144 + (row + kr) * 12 + col + kc];
-        mac_rhs = kernels[150 + oc * 150 + tap];
+        convolution_lhs = pool1[window_address[9:0]];
+        convolution_rhs = kernels[kernel_address];
+        activation_shift = shifts[1];
       end
       S_FC1: begin
-        mac_lhs = pool2[tap];
-        mac_rhs = weights[neuron * 256 + tap];
+        fully_connected_value = pool2[tap];
+        fully_connected_weight = weights[neuron * 256 + tap];
+        activation_shift = shifts[2];
       end
       S_FC2: begin
-        mac_lhs = fc1[tap];
-        mac_rhs = weights[30720 + neuron * 120 + tap];
+        fully_connected_value = fc1[tap];
+        fully_connected_weight = weights[30720 + neuron * 120 + tap];
+        activation_shift = shifts[3];
       end
       S_FC3: begin
-        mac_lhs = fc2[tap];
-        mac_rhs = weights[40800 + neuron * 84 + tap];
+        fully_connected_value = fc2[tap];
+        fully_connected_weight = weights[40800 + neuron * 84 + tap];
       end
       default: begin end
     endcase
   end
 
-  function automatic signed [7:0] activate;
-    input signed [31:0] value;
-    input [5:0] shift;
-    reg signed [63:0] rounded;
-    begin
-      if (value <= 0) activate = 0;
-      else begin
-        rounded = {{32{value[31]}}, value};
-        if (shift != 0)
-          rounded = (rounded + (64'sd1 <<< (shift - 1))) >>> shift;
-        if (rounded > 127) activate = 8'sd127;
-        else activate = rounded[7:0];
-      end
-    end
-  endfunction
+  wire [11:0] pool1_oc = {7'd0, oc[4:0]};
+  wire [11:0] pool1_row = {7'd0, row[4:0]};
+  wire [11:0] pool1_col = {7'd0, col[4:0]};
+  wire [11:0] pool1_base = pool1_oc * 12'd576 +
+                           pool1_row * 12'd48 + pool1_col * 12'd2;
+  wire signed [7:0] pool1_value;
+  LeNet5MaxPool first_pool (
+    .a(conv1[pool1_base]),
+    .b(conv1[pool1_base + 12'd1]),
+    .c(conv1[pool1_base + 12'd24]),
+    .d(conv1[pool1_base + 12'd25]),
+    .result(pool1_value)
+  );
 
-  wire signed [7:0] pool1_value =
-    (conv1[oc*576 + row*48 + col*2] > conv1[oc*576 + row*48 + col*2 + 1] ?
-      conv1[oc*576 + row*48 + col*2] : conv1[oc*576 + row*48 + col*2 + 1]) >
-    (conv1[oc*576 + row*48 + col*2 + 24] > conv1[oc*576 + row*48 + col*2 + 25] ?
-      conv1[oc*576 + row*48 + col*2 + 24] : conv1[oc*576 + row*48 + col*2 + 25]) ?
-    (conv1[oc*576 + row*48 + col*2] > conv1[oc*576 + row*48 + col*2 + 1] ?
-      conv1[oc*576 + row*48 + col*2] : conv1[oc*576 + row*48 + col*2 + 1]) :
-    (conv1[oc*576 + row*48 + col*2 + 24] > conv1[oc*576 + row*48 + col*2 + 25] ?
-      conv1[oc*576 + row*48 + col*2 + 24] : conv1[oc*576 + row*48 + col*2 + 25]);
-  wire signed [7:0] pool2_value =
-    (conv2[oc*64 + row*16 + col*2] > conv2[oc*64 + row*16 + col*2 + 1] ?
-      conv2[oc*64 + row*16 + col*2] : conv2[oc*64 + row*16 + col*2 + 1]) >
-    (conv2[oc*64 + row*16 + col*2 + 8] > conv2[oc*64 + row*16 + col*2 + 9] ?
-      conv2[oc*64 + row*16 + col*2 + 8] : conv2[oc*64 + row*16 + col*2 + 9]) ?
-    (conv2[oc*64 + row*16 + col*2] > conv2[oc*64 + row*16 + col*2 + 1] ?
-      conv2[oc*64 + row*16 + col*2] : conv2[oc*64 + row*16 + col*2 + 1]) :
-    (conv2[oc*64 + row*16 + col*2 + 8] > conv2[oc*64 + row*16 + col*2 + 9] ?
-      conv2[oc*64 + row*16 + col*2 + 8] : conv2[oc*64 + row*16 + col*2 + 9]);
+  wire [9:0] pool2_oc = {5'd0, oc[4:0]};
+  wire [9:0] pool2_row = {5'd0, row[4:0]};
+  wire [9:0] pool2_col = {5'd0, col[4:0]};
+  wire [9:0] pool2_base = pool2_oc * 10'd64 +
+                          pool2_row * 10'd16 + pool2_col * 10'd2;
+  wire signed [7:0] pool2_value;
+  LeNet5MaxPool second_pool (
+    .a(conv2[pool2_base]),
+    .b(conv2[pool2_base + 10'd1]),
+    .c(conv2[pool2_base + 10'd8]),
+    .d(conv2[pool2_base + 10'd9]),
+    .result(pool2_value)
+  );
+
+  wire signed [31:0] selected_score;
+  wire [3:0] selected_class;
+  LeNet5Max class_max (
+    .best_score(best_score),
+    .candidate_score(mac_next),
+    .best_class(best_class),
+    .candidate_class(neuron[3:0]),
+    .selected_score(selected_score),
+    .selected_class(selected_class)
+  );
 
   always @(posedge clk) begin
     if (reset) begin
@@ -155,7 +212,7 @@ module LeNet5 (
       end
       case (state)
         S_CONV1: if (tap == 24) begin
-          conv1[oc*576 + row*24 + col] <= activate(mac_next, shifts[0]); tap <= 0;
+          conv1[oc*576 + row*24 + col] <= activated_value; tap <= 0;
           if (col == 23) begin col <= 0; if (row == 23) begin row <= 0;
             if (oc == 5) begin oc <= 0; state <= S_POOL1; accumulator <= 0; end
             else begin oc <= oc + 1; accumulator <= biases[oc + 1]; end
@@ -170,7 +227,7 @@ module LeNet5 (
           end else row <= row + 1; end else col <= col + 1;
         end
         S_CONV2: if (tap == 149) begin
-          conv2[oc*64 + row*8 + col] <= activate(mac_next, shifts[1]); tap <= 0;
+          conv2[oc*64 + row*8 + col] <= activated_value; tap <= 0;
           if (col == 7) begin col <= 0; if (row == 7) begin row <= 0;
             if (oc == 15) begin oc <= 0; state <= S_POOL2; accumulator <= 0; end
             else begin oc <= oc + 1; accumulator <= biases[6 + oc + 1]; end
@@ -185,18 +242,19 @@ module LeNet5 (
           end else row <= row + 1; end else col <= col + 1;
         end
         S_FC1: if (tap == 255) begin
-          fc1[neuron] <= activate(mac_next, shifts[2]); tap <= 0;
+          fc1[neuron] <= activated_value; tap <= 0;
           if (neuron == 119) begin neuron <= 0; state <= S_FC2; accumulator <= biases[142]; end
           else begin neuron <= neuron + 1; accumulator <= biases[22 + neuron + 1]; end
         end else begin accumulator <= mac_next; tap <= tap + 1; end
         S_FC2: if (tap == 119) begin
-          fc2[neuron] <= activate(mac_next, shifts[3]); tap <= 0;
+          fc2[neuron] <= activated_value; tap <= 0;
           if (neuron == 83) begin neuron <= 0; state <= S_FC3; accumulator <= biases[226]; end
           else begin neuron <= neuron + 1; accumulator <= biases[142 + neuron + 1]; end
         end else begin accumulator <= mac_next; tap <= tap + 1; end
         S_FC3: if (tap == 83) begin
           scores[neuron] <= mac_next; tap <= 0;
-          if (neuron == 0 || mac_next > best_score) begin best_score <= mac_next; best_class <= neuron[3:0]; end
+          if (neuron == 0) begin best_score <= mac_next; best_class <= 0; end
+          else begin best_score <= selected_score; best_class <= selected_class; end
           if (neuron == 9) begin score_count <= 0; state <= S_SCORE; end
           else begin neuron <= neuron + 1; accumulator <= biases[226 + neuron + 1]; end
         end else begin accumulator <= mac_next; tap <= tap + 1; end

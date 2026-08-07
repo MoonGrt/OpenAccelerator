@@ -21,6 +21,7 @@ another backend's generated RTL.
   10,000-image MNIST test set.
 - Shared Verilator regression comparing every int32 logit and final class
   against a bit-exact C++ golden model.
+- A cross-backend neural-network operator library with shared bit-exact tests.
 - TPU composed from a configurable grid of configurable systolic-array tiles;
   tiles can execute independently or join into one larger physical array.
 - OpenGPU-style Kconfig flow with `menuconfig`, defconfigs, Mill/sbt selection,
@@ -103,6 +104,34 @@ configuration selects active `M`, `N`, and `K` within the generated physical
 limits. See [the TPU interface contract](docs/TPU_INTERFACE.md).
 
 ![Configurable tiled TPU](docs/images/tpu-overview.svg)
+
+## Neural-network operator library
+
+Each HDL backend independently provides the same reusable building blocks:
+
+| Category | Choices |
+| --- | --- |
+| Arithmetic | signed int8/int32 MAC, power-of-two requantization, signed or unsigned saturation |
+| Activation | Identity, ReLU, clipped ReLU/ReLU6, LeakyReLU, HardSwish, integer GELU approximation |
+| Convolution / dense | Standard, depthwise, pointwise, fully connected, parameterized tensor window buffer |
+| Pooling | 2x2 max, 2x2 average, global average |
+| Tensor | Add/multiply/max/min, Concat, Flatten, CHW/HWC conversion |
+| Normalization | integer LayerNorm with configurable vector length and output scale |
+| Flow control | parameterized ready/valid FIFO and backpressure-safe tensor streams |
+
+The exact integer arithmetic and stream rules are defined in
+[the operator contract](docs/OPERATOR_INTERFACE.md). Test the selected backend
+or all three implementations without changing the configured CNN/TPU design:
+
+```bash
+make operators BACKEND=verilog
+make operators BACKEND=chisel TOOL=mill
+make operators BACKEND=spinal TOOL=sbt
+make operators-all TOOL=mill
+```
+
+`OperatorTestTop` exists only for regression. Accelerator tops instantiate
+the library components they need; no generated RTL crosses backend boundaries.
 
 ## Requirements
 

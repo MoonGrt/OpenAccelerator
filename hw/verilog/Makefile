@@ -25,10 +25,39 @@ DRIVER := $(OPENACCEL_HOME)/hw/common/sim/cnn_main.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
-RTL_SOURCES := $(filter-out vsrc/accel/tpu.sv \
-  vsrc/compute/array/SystolicArray.sv,$(ALL_RTL_SOURCES))
+RTL_SOURCES := vsrc/accel/cnn.sv \
+  vsrc/compute/primitive/Activation.sv \
+  vsrc/compute/tile/ConvTile.sv \
+  vsrc/memory/local/WindowBuffer.sv \
+  vsrc/misc/MaxMin.sv \
+  vsrc/misc/StreamMap.sv \
+  vsrc/operators/cnn/Fullconnect.sv \
+  vsrc/operators/cnn/Pool.sv
+else ifeq ($(DESIGN),operators)
+TOP := OperatorTestTop
+DRIVER := $(OPENACCEL_HOME)/hw/common/sim/operators_main.cpp
+SHAPE_KEY := fixed
+VERILATOR_PARAMS :=
+DRIVER_FLAGS :=
+RTL_SOURCES := vsrc/operators/OperatorTestTop.sv \
+  vsrc/compute/primitive/Mac.sv \
+  vsrc/compute/primitive/Requantize.sv \
+  vsrc/operators/activation/Activation.sv \
+  vsrc/operators/cnn/Pool2D.sv \
+  vsrc/operators/tensor/Elementwise.sv \
+  vsrc/memory/local/TensorWindowBuffer.sv \
+  vsrc/operators/cnn/Conv2D.sv \
+  vsrc/operators/cnn/DepthwiseConv2D.sv \
+  vsrc/operators/cnn/PointwiseConv2D.sv \
+  vsrc/operators/cnn/FullyConnected.sv \
+  vsrc/operators/cnn/GlobalAveragePool.sv \
+  vsrc/memory/local/StreamFIFO.sv \
+  vsrc/operators/tensor/Concat.sv \
+  vsrc/operators/tensor/Flatten.sv \
+  vsrc/operators/tensor/LayoutConvert.sv \
+  vsrc/operators/norm/LayerNorm.sv
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn or tpu)
+$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)

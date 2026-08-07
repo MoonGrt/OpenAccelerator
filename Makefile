@@ -40,6 +40,14 @@ run:
 	$(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=$(DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) \
 	  TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) run
 
+operators:
+	$(MAKE) -C hw BACKEND=$(BACKEND) TOOL=$(TOOL) operator-test
+
+operators-all:
+	@for backend in verilog chisel spinal; do \
+	  $(MAKE) operators BACKEND=$$backend TOOL=$(TOOL) || exit $$?; \
+	done
+
 wave: run
 	$(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=$(DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) \
 	  TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) wave
@@ -55,4 +63,4 @@ clean-all: clean
 	$(MAKE) -C tools/fixdep clean
 	@echo "All generated and Scala intermediate files have been removed."
 
-.PHONY: build rtl verilate run wave clean clean-all
+.PHONY: build rtl verilate run operators operators-all wave clean clean-all

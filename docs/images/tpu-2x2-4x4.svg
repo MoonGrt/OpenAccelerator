@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+  <title id="title">2 by 2 tiled TPU with 4 by 4 systolic arrays</title>
+  <desc id="desc">Four 4 by 4 systolic-array tiles form one joined 8 by 8 TPU. Matrix A moves from left to right and matrix B moves from top to bottom.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#eaf3fc"/>
+    </linearGradient>
+    <marker id="arrow-a" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" refX="6" refY="2.5" orient="auto">
+      <path d="M0,0 L7,2.5 L0,5 Z" fill="#2476b8"/>
+    </marker>
+    <marker id="arrow-b" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" refX="6" refY="2.5" orient="auto">
+      <path d="M0,0 L7,2.5 L0,5 Z" fill="#d07820"/>
+    </marker>
+    <style>
+      .title { font: 700 32px sans-serif; fill: #17324d; }
+      .subtitle { font: 17px sans-serif; fill: #587087; }
+      .outer { fill: #ffffff; stroke: #6e8ba6; stroke-width: 2.5; rx: 20; }
+      .tile { fill: #e4f2ff; stroke: #347aac; stroke-width: 3; rx: 16; }
+      .tile-title { font: 700 20px sans-serif; fill: #194e79; text-anchor: middle; }
+      .pe { fill: #ffffff; stroke: #6e9ec5; stroke-width: 1.5; rx: 6; }
+      .pe-text { font: 700 13px sans-serif; fill: #376a91; text-anchor: middle; }
+      .a { stroke: #2476b8; stroke-width: 3; fill: none; marker-end: url(#arrow-a); }
+      .b { stroke: #d07820; stroke-width: 3; fill: none; marker-end: url(#arrow-b); }
+      .a-thin { stroke: #2476b8; stroke-width: 1.8; fill: none; marker-end: url(#arrow-a); }
+      .b-thin { stroke: #d07820; stroke-width: 1.8; fill: none; marker-end: url(#arrow-b); }
+      .label-a { font: 700 18px sans-serif; fill: #2476b8; }
+      .label-b { font: 700 18px sans-serif; fill: #b96517; }
+      .footer { font: 600 18px sans-serif; fill: #334f68; text-anchor: middle; }
+    </style>
+
+    <g id="pe-row">
+      <rect x="0" y="0" width="54" height="42" class="pe"/><text x="27" y="27" class="pe-text">PE</text>
+      <rect x="70" y="0" width="54" height="42" class="pe"/><text x="97" y="27" class="pe-text">PE</text>
+      <rect x="140" y="0" width="54" height="42" class="pe"/><text x="167" y="27" class="pe-text">PE</text>
+      <rect x="210" y="0" width="54" height="42" class="pe"/><text x="237" y="27" class="pe-text">PE</text>
+      <path d="M54 21 H66" class="a-thin"/>
+      <path d="M124 21 H136" class="a-thin"/>
+      <path d="M194 21 H206" class="a-thin"/>
+    </g>
+
+    <g id="tile-array">
+      <use href="#pe-row" x="0" y="0"/>
+      <use href="#pe-row" x="0" y="58"/>
+      <use href="#pe-row" x="0" y="116"/>
+      <use href="#pe-row" x="0" y="174"/>
+      <path d="M27 42 V54" class="b-thin"/>
+      <path d="M97 42 V54" class="b-thin"/>
+      <path d="M167 42 V54" class="b-thin"/>
+      <path d="M237 42 V54" class="b-thin"/>
+      <path d="M27 100 V112" class="b-thin"/>
+      <path d="M97 100 V112" class="b-thin"/>
+      <path d="M167 100 V112" class="b-thin"/>
+      <path d="M237 100 V112" class="b-thin"/>
+      <path d="M27 158 V170" class="b-thin"/>
+      <path d="M97 158 V170" class="b-thin"/>
+      <path d="M167 158 V170" class="b-thin"/>
+      <path d="M237 158 V170" class="b-thin"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="820" rx="20" fill="url(#background)"/>
+  <text x="48" y="54" class="title">TPU: 2×2 Tile Grid, 4×4 PEs per Tile</text>
+  <text x="48" y="84" class="subtitle">Four independent 4×4 systolic arrays can join into one continuous 8×8 output-stationary array.</text>
+
+  <rect x="155" y="125" width="945" height="605" class="outer"/>
+
+  <text x="28" y="408" class="label-a">Matrix A</text>
+  <text x="28" y="432" class="subtitle">left → right</text>
+
+  <text x="600" y="114" class="label-b" text-anchor="middle">Matrix B: top → bottom</text>
+  <path d="M272 120 V147" class="b"/>
+  <path d="M342 120 V147" class="b"/>
+  <path d="M412 120 V147" class="b"/>
+  <path d="M482 120 V147" class="b"/>
+  <path d="M722 120 V147" class="b"/>
+  <path d="M792 120 V147" class="b"/>
+  <path d="M862 120 V147" class="b"/>
+  <path d="M932 120 V147" class="b"/>
+
+  <g transform="translate(185 155)">
+    <rect width="385" height="260" class="tile"/>
+    <text x="192.5" y="31" class="tile-title">tile0 · SystolicArray 4×4</text>
+    <g transform="translate(60 42)"><use href="#tile-array"/></g>
+  </g>
+
+  <g transform="translate(635 155)">
+    <rect width="385" height="260" class="tile"/>
+    <text x="192.5" y="31" class="tile-title">tile1 · SystolicArray 4×4</text>
+    <g transform="translate(60 42)"><use href="#tile-array"/></g>
+  </g>
+
+  <g transform="translate(185 445)">
+    <rect width="385" height="260" class="tile"/>
+    <text x="192.5" y="31" class="tile-title">tile2 · SystolicArray 4×4</text>
+    <g transform="translate(60 42)"><use href="#tile-array"/></g>
+  </g>
+
+  <g transform="translate(635 445)">
+    <rect width="385" height="260" class="tile"/>
+    <text x="192.5" y="31" class="tile-title">tile3 · SystolicArray 4×4</text>
+    <g transform="translate(60 42)"><use href="#tile-array"/></g>
+  </g>
+
+  <!-- Draw external A inputs after the tile backgrounds so arrowheads remain visible. -->
+  <path d="M125 218 H237" class="a"/>
+  <path d="M125 276 H237" class="a"/>
+  <path d="M125 334 H237" class="a"/>
+  <path d="M125 392 H237" class="a"/>
+  <path d="M125 508 H237" class="a"/>
+  <path d="M125 566 H237" class="a"/>
+  <path d="M125 624 H237" class="a"/>
+  <path d="M125 682 H237" class="a"/>
+
+  <path d="M515 218 H687" class="a"/>
+  <path d="M515 276 H687" class="a"/>
+  <path d="M515 334 H687" class="a"/>
+  <path d="M515 392 H687" class="a"/>
+  <path d="M515 508 H687" class="a"/>
+  <path d="M515 566 H687" class="a"/>
+  <path d="M515 624 H687" class="a"/>
+  <path d="M515 682 H687" class="a"/>
+
+  <path d="M272 419 V437" class="b"/>
+  <path d="M342 419 V437" class="b"/>
+  <path d="M412 419 V437" class="b"/>
+  <path d="M482 419 V437" class="b"/>
+  <path d="M722 419 V437" class="b"/>
+  <path d="M792 419 V437" class="b"/>
+  <path d="M862 419 V437" class="b"/>
+  <path d="M932 419 V437" class="b"/>
+
+  <text x="600" y="773" class="footer">Joined mode: 8×8 PEs · Independent mode: four concurrent matrices up to 4×4 output each</text>
+</svg>

@@ -29,10 +29,33 @@ DRIVER := $(OPENACCEL_HOME)/hw/common/sim/cnn_main.cpp
 SHAPE_KEY := fixed
 GENERATOR_ARGS :=
 DRIVER_FLAGS :=
-SCALA_SOURCES := $(filter-out src/main/scala/accel/tpu.scala \
-  src/main/scala/compute/array/SystolicArray.scala,$(ALL_SCALA_SOURCES))
+SCALA_SOURCES := src/main/scala/accel/cnn.scala
+else ifeq ($(DESIGN),operators)
+TOP := OperatorTestTop
+GENERATOR := operators.OperatorTestTopElaborate
+DRIVER := $(OPENACCEL_HOME)/hw/common/sim/operators_main.cpp
+SHAPE_KEY := fixed
+GENERATOR_ARGS :=
+DRIVER_FLAGS :=
+SCALA_SOURCES := src/main/scala/operators/OperatorTestTop.scala \
+  src/main/scala/compute/primitive/Mac.scala \
+  src/main/scala/compute/primitive/Requantize.scala \
+  src/main/scala/operators/activation/Activation.scala \
+  src/main/scala/operators/cnn/Pool2D.scala \
+  src/main/scala/operators/tensor/Elementwise.scala \
+  src/main/scala/memory/local/TensorWindowBuffer.scala \
+  src/main/scala/operators/cnn/Conv2D.scala \
+  src/main/scala/operators/cnn/DepthwiseConv2D.scala \
+  src/main/scala/operators/cnn/PointwiseConv2D.scala \
+  src/main/scala/operators/cnn/FullyConnected.scala \
+  src/main/scala/operators/cnn/GlobalAveragePool.scala \
+  src/main/scala/memory/local/StreamFIFO.scala \
+  src/main/scala/operators/tensor/Concat.scala \
+  src/main/scala/operators/tensor/Flatten.scala \
+  src/main/scala/operators/tensor/LayoutConvert.scala \
+  src/main/scala/operators/norm/LayerNorm.scala
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn or tpu)
+$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)

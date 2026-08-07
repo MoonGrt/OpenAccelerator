@@ -36,6 +36,6 @@ int main() {
     if (scores[i] > scores[best]) best = i;
   if (best != 1) return 1;
 
-  std::puts("LeNet5 operator reference tests: PASS");
+  std::puts("Neural-network operator reference tests: PASS");
   return 0;
 }
