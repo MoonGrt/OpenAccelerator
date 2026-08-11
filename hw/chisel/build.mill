@@ -7,7 +7,10 @@ import mill.scalalib._
 object chisel extends SbtModule {
   def scalaVersion = "2.13.12"
   override def moduleDir = super.moduleDir / os.up
-  override def mvnDeps = Seq(mvn"org.chipsalliance::chisel:6.6.0")
+  override def mvnDeps = Seq(
+    mvn"org.chipsalliance::chisel:6.6.0",
+    mvn"com.lihaoyi::ujson:3.3.1"
+  )
   override def scalacPluginMvnDeps =
     Seq(mvn"org.chipsalliance:::chisel-plugin:6.6.0")
   override def forkWorkingDir = Task { moduleDir / "build" }

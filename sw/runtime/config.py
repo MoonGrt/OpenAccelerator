@@ -110,7 +110,7 @@ def _validate_layer(layer: dict, current: list[int], index: int) -> list[int]:
         computed = [current[0], current[1] // 2, current[2] // 2]
     elif op == "global_avg_pool2d":
         _require(len(current) == 3, f"{prefix} global pooling input must be CHW")
-        computed = [current[0]]
+        computed = [current[0], 1, 1]
     elif op == "flatten":
         total = 1
         for dimension in current:
@@ -129,14 +129,19 @@ def _validate_layer(layer: dict, current: list[int], index: int) -> list[int]:
         _require(layer.get("elements") == current[0],
                  f"{prefix}.elements must equal the input length")
         scale = layer.get("output_scale")
-        _require(isinstance(scale, int) and scale > 0,
-                 f"{prefix}.output_scale must be positive")
+        _require(scale == 16, f"{prefix}.output_scale must be 16 for Q4 LayerNorm")
         computed = current
     else:
         # All remaining supported operations are element-wise activations.
         parameter = layer.get("parameter", 0)
         _require(isinstance(parameter, int) and 0 <= parameter <= 255,
                  f"{prefix}.parameter must fit uint8")
+        expected_parameters = {
+            "identity": 0, "relu": 0, "relu6": 96,
+            "leaky_relu": 13, "hard_swish": 48, "gelu_approx": 0,
+        }
+        _require(parameter == expected_parameters[op],
+                 f"{prefix}.parameter must be {expected_parameters[op]} for {op}")
         computed = current
 
     if expected_weight is not None:
@@ -291,6 +296,10 @@ def validate_artifacts(network_path: Path, parameter_root: Path | None = None) -
         path = root / name
         _require(path.is_file(), f"missing trained parameter file: {path}")
         _require(path.stat().st_size == size, f"wrong file size for {path}")
+    shifts_path = root / "shifts.bin"
+    if shifts_path.is_file():
+        _require(all(value <= 63 for value in shifts_path.read_bytes()),
+                 f"shift value exceeds the 6-bit interface in {shifts_path}")
     return config, manifest, digest
 
 

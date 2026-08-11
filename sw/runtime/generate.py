@@ -8,12 +8,7 @@ from pathlib import Path
 
 from config import (ConfigError, load_json, network_sha, parameter_counts,
                     sha256_bytes, validate_network)
-
-
-EXPECTED_OPS = [
-    "conv2d", "relu", "max_pool2d", "conv2d", "relu", "max_pool2d",
-    "flatten", "linear", "relu", "linear", "relu", "linear",
-]
+from ir import compile_network, write_ir
 
 
 def quote(value: str) -> str:
@@ -29,18 +24,15 @@ def main() -> int:
         config = validate_network(load_json(args.network))
         digest = network_sha(config)
         file_digest = sha256_bytes(args.network.read_bytes())
-        ops = [layer["op"] for layer in config["layers"]]
-        if ops != EXPECTED_OPS or config["input"]["shape"] != [1, 28, 28] or config["output"]["classes"] != 10:
-            raise ConfigError(
-                "the initial native emitters currently accept the exported LeNet5 profile; "
-                "the schema validator accepts the full sequential operator set")
         counts = parameter_counts(config)
+        ir = compile_network(config)
     except ConfigError as error:
         parser.error(str(error))
 
     input_count = (config["input"]["shape"][0] * config["input"]["shape"][1] *
                    config["input"]["shape"][2])
     args.output.mkdir(parents=True, exist_ok=True)
+    write_ir(args.output / "network_ir.json", ir)
     header = [
         "#ifndef OPENACCEL_GENERATED_NETWORK_METADATA_H",
         "#define OPENACCEL_GENERATED_NETWORK_METADATA_H",

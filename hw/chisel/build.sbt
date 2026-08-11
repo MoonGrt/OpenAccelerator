@@ -4,6 +4,9 @@ ThisBuild / version := "0.1.0"
 
 lazy val root = (project in file(".")).settings(
   name := "OpenAccelChisel",
-  libraryDependencies += "org.chipsalliance" %% "chisel" % "6.6.0",
+  libraryDependencies ++= Seq(
+    "org.chipsalliance" %% "chisel" % "6.6.0",
+    "com.lihaoyi" %% "ujson" % "3.3.1"
+  ),
   addCompilerPlugin("org.chipsalliance" % "chisel-plugin" % "6.6.0" cross CrossVersion.full)
 )

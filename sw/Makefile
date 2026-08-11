@@ -38,7 +38,8 @@ TRACE_VALUE := $(if $(filter y,$(WAVE)),1,0)
 BUILD := build
 META_DIR := $(BUILD)/generated/$(NETWORK_HASH)
 META_HEADER := $(META_DIR)/network_metadata.h
-RTL_STAMP := $(META_DIR)/.$(HDL_BACKEND)-$(TOOL)-layout2.rtl
+NETWORK_IR := $(META_DIR)/network_ir.json
+RTL_STAMP := $(META_DIR)/.$(HDL_BACKEND)-$(TOOL)-layout3.rtl
 RTL_DIR := $(OPENACCEL_HOME)/hw/build/rtl/$(HDL_BACKEND)/network/$(TOOL)/$(NETWORK_HASH)
 RTL_FILELIST := $(META_DIR)/$(HDL_BACKEND).f
 LIB_DIR := $(BUILD)/lib/$(HDL_BACKEND)/$(TOOL)/$(NETWORK_HASH)/$(TRACE_MODE)
@@ -51,7 +52,7 @@ VERILATOR_INCLUDE := $(VERILATOR_ROOT)/include
 TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
 TRACE_OBJECT := $(if $(filter y,$(WAVE)),$(OBJ)/verilated_vcd_c.o,)
 BACKEND_SOURCES := $(shell find $(OPENACCEL_HOME)/hw/$(HDL_BACKEND) -type f \
-  \( -name '*.sv' -o -name '*.scala' -o -name 'Makefile' -o -name 'build.sbt' -o -name 'build.mill' \) \
+  \( -name '*.sv' -o -name '*.scala' -o -name '*.py' -o -name 'Makefile' -o -name 'build.sbt' -o -name 'build.mill' \) \
   -not -path '*/out/*' -not -path '*/target/*' -not -path '*/build/*' | sort)
 
 ifeq ($(filter clean clean-all,$(MAKECMDGOALS)),)
@@ -70,8 +71,9 @@ $(META_HEADER): $(NETWORK) runtime/config.py runtime/generate.py Makefile
 	$(PYTHON) runtime/generate.py --network $(NETWORK) --output $(META_DIR)
 
 $(RTL_STAMP): $(META_HEADER) $(BACKEND_SOURCES)
+	@rm -rf $(RTL_DIR)
 	$(MAKE) -C $(OPENACCEL_HOME)/hw/$(HDL_BACKEND) DESIGN=network \
-	  NETWORK_HASH=$(NETWORK_HASH) TOOL=$(TOOL) WAVE=$(WAVE) rtl
+	  NETWORK_HASH=$(NETWORK_HASH) NETWORK_IR=$(abspath $(NETWORK_IR)) TOOL=$(TOOL) WAVE=$(WAVE) rtl
 	@find $(RTL_DIR) -type f \( -name '*.sv' -o -name '*.v' \) -print | sort > $(RTL_FILELIST)
 	@test -s $(RTL_FILELIST)
 	@touch $@

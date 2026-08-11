@@ -6,7 +6,8 @@ lazy val root = (project in file(".")).settings(
   name := "OpenAccelSpinal",
   libraryDependencies ++= Seq(
     "com.github.spinalhdl" %% "spinalhdl-core" % "1.12.0",
-    "com.github.spinalhdl" %% "spinalhdl-lib" % "1.12.0"
+    "com.github.spinalhdl" %% "spinalhdl-lib" % "1.12.0",
+    "com.lihaoyi" %% "ujson" % "3.3.1"
   ),
   addCompilerPlugin(
     "com.github.spinalhdl" %% "spinalhdl-idsl-plugin" % "1.12.0"

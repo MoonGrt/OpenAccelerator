@@ -13,6 +13,7 @@ RTL_ROOT := $(BUILD)/rtl/spinal
 WAVE_DIR := $(BUILD)/wave/spinal
 ALL_SCALA_SOURCES := $(shell find src/main/scala -type f -name '*.scala' | sort)
 NETWORK_HASH ?=
+NETWORK_IR ?=
 
 ifeq ($(DESIGN),tpu)
 TOP := TPU
@@ -35,14 +36,16 @@ else ifeq ($(DESIGN),network)
 ifeq ($(strip $(NETWORK_HASH)),)
 $(error NETWORK_HASH is required for DESIGN=network)
 endif
+ifeq ($(strip $(NETWORK_IR)),)
+$(error NETWORK_IR is required for DESIGN=network)
+endif
 TOP := OpenAccelNetwork
 GENERATOR := accel.OpenAccelNetworkGen
 DRIVER :=
 SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
-GENERATOR_ARGS :=
+GENERATOR_ARGS := $(abspath $(NETWORK_IR))
 DRIVER_FLAGS :=
-SCALA_SOURCES := src/main/scala/accel/network.scala \
-  src/main/scala/accel/cnn.scala
+SCALA_SOURCES := src/main/scala/accel/network.scala
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
 GENERATOR := operators.OperatorTestTopGen
@@ -83,7 +86,7 @@ TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
 
 rtl: $(GEN_STAMP)
 
-$(GEN_STAMP): $(SCALA_SOURCES) build.sbt build.mill project/build.properties Makefile
+$(GEN_STAMP): $(SCALA_SOURCES) $(if $(filter network,$(DESIGN)),$(NETWORK_IR)) build.sbt build.mill project/build.properties Makefile
 	@rm -rf $(RTL_DIR)
 	@mkdir -p $(RTL_DIR)
 	@if [ "$(TOOL)" = sbt ]; then \

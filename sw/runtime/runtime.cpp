@@ -6,6 +6,7 @@
 #include "verilated_vcd_c.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -282,18 +283,48 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
                    shift_sha, &shifts, &model->error))
     return OA_PARAMETER_ERROR;
   oa_model_reset(model);
-  for (uint8_t value : kernels)
-    if (!send_parameter(model, 0, value)) return fail(model, OA_TIMEOUT, "kernel parameter timeout");
-  for (uint8_t value : weights)
-    if (!send_parameter(model, 1, value)) return fail(model, OA_TIMEOUT, "weight parameter timeout");
-  for (size_t index = 0; index < OA_BIAS_COUNT; ++index) {
-    const size_t offset = index * 4;
-    const uint32_t value = uint32_t(biases[offset]) | (uint32_t(biases[offset + 1]) << 8) |
-                           (uint32_t(biases[offset + 2]) << 16) | (uint32_t(biases[offset + 3]) << 24);
-    if (!send_parameter(model, 2, value)) return fail(model, OA_TIMEOUT, "bias parameter timeout");
+  // An input presented before every parameter bank is complete must be
+  // rejected without consuming or modifying it.
+  model->top->enable = 1;
+  model->top->input_valid = 1;
+  model->top->input_data = 0;
+  evaluate(model);
+  if (model->top->input_ready) {
+    model->top->input_valid = 0;
+    return fail(model, OA_CONFIG_ERROR, "network accepted input before parameters were complete");
   }
-  for (uint8_t value : shifts)
-    if (!send_parameter(model, 3, value)) return fail(model, OA_TIMEOUT, "shift parameter timeout");
+  model->top->input_valid = 0;
+  // Interleave parameter kinds while preserving order within each bank.  This
+  // exercises the contract that the four ready/valid streams are independent.
+  const size_t rounds = std::max(std::max(kernels.size(), weights.size()),
+                                 std::max(static_cast<size_t>(OA_BIAS_COUNT), shifts.size()));
+  for (size_t index = 0; index < rounds; ++index) {
+    if (index < kernels.size() && !send_parameter(model, 0, kernels[index]))
+      return fail(model, OA_TIMEOUT, "kernel parameter timeout");
+    if (index < weights.size() && !send_parameter(model, 1, weights[index]))
+      return fail(model, OA_TIMEOUT, "weight parameter timeout");
+    if (index < OA_BIAS_COUNT) {
+      const size_t offset = index * 4;
+      const uint32_t value = uint32_t(biases[offset]) | (uint32_t(biases[offset + 1]) << 8) |
+                             (uint32_t(biases[offset + 2]) << 16) | (uint32_t(biases[offset + 3]) << 24);
+      if (!send_parameter(model, 2, value)) return fail(model, OA_TIMEOUT, "bias parameter timeout");
+    }
+    if (index < shifts.size() && !send_parameter(model, 3, shifts[index]))
+      return fail(model, OA_TIMEOUT, "shift parameter timeout");
+  }
+  // Every bank is exact-sized.  A producer that attempts one additional
+  // element must observe ready low for all four kinds.
+  model->top->param_valid = 1;
+  model->top->param_data = 0;
+  for (uint8_t kind = 0; kind < 4; ++kind) {
+    model->top->param_kind = kind;
+    evaluate(model);
+    if (model->top->param_ready) {
+      model->top->param_valid = 0;
+      return fail(model, OA_CONFIG_ERROR, "network accepted an extra parameter");
+    }
+  }
+  model->top->param_valid = 0;
   model->loaded = true;
   model->error.clear();
   return OA_OK;
@@ -319,11 +350,22 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input,
     if (!sent) { model->top->input_valid = 0; return fail(model, OA_TIMEOUT, "input stream timeout"); }
   }
   model->top->input_valid = 0;
-  model->top->score_ready = 1;
   size_t received = 0;
+  bool stalled = false;
+  uint16_t stalled_index = 0;
+  int32_t stalled_data = 0;
   for (unsigned cycle = 0; cycle < 2000000 && received < OA_SCORE_COUNT; ++cycle) {
+    model->top->score_ready = (cycle & 3u) != 1u;
     evaluate(model);
-    if (model->top->score_valid) {
+    if (stalled && (!model->top->score_valid || model->top->score_index != stalled_index ||
+                    static_cast<int32_t>(model->top->score_data) != stalled_data))
+      return fail(model, OA_CONFIG_ERROR, "score payload changed while backpressured");
+    stalled = model->top->score_valid && !model->top->score_ready;
+    if (stalled) {
+      stalled_index = model->top->score_index;
+      stalled_data = static_cast<int32_t>(model->top->score_data);
+    }
+    if (model->top->score_valid && model->top->score_ready) {
       const size_t index = model->top->score_index;
       if (index != received || index >= score_capacity)
         return fail(model, OA_CONFIG_ERROR, "score stream index/order mismatch");
@@ -334,10 +376,17 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input,
   }
   model->top->score_ready = 0;
   if (received != OA_SCORE_COUNT) return fail(model, OA_TIMEOUT, "score stream timeout");
-  model->top->class_ready = 1;
+  model->top->class_ready = 0;
+  bool class_stalled = false;
+  uint16_t stalled_class = 0;
   for (unsigned timeout = 0; timeout < 10000; ++timeout) {
+    if (timeout == 3) model->top->class_ready = 1;
     evaluate(model);
-    if (model->top->class_valid) {
+    if (class_stalled && (!model->top->class_valid || model->top->class_data != stalled_class))
+      return fail(model, OA_CONFIG_ERROR, "class payload changed while backpressured");
+    class_stalled = model->top->class_valid && !model->top->class_ready;
+    if (class_stalled) stalled_class = model->top->class_data;
+    if (model->top->class_valid && model->top->class_ready) {
       *predicted_class = model->top->class_data;
       tick(model);
       model->top->class_ready = 0;

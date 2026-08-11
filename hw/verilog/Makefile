@@ -12,6 +12,7 @@ RTL_ROOT := $(BUILD)/rtl/verilog
 ALL_RTL_SOURCES := $(shell find vsrc -type f -name '*.sv' | sort)
 WAVE_DIR := $(BUILD)/wave/verilog
 NETWORK_HASH ?=
+NETWORK_IR ?=
 
 ifeq ($(DESIGN),tpu)
 TOP := TPU
@@ -38,20 +39,15 @@ else ifeq ($(DESIGN),network)
 ifeq ($(strip $(NETWORK_HASH)),)
 $(error NETWORK_HASH is required for DESIGN=network)
 endif
+ifeq ($(strip $(NETWORK_IR)),)
+$(error NETWORK_IR is required for DESIGN=network)
+endif
 TOP := OpenAccelNetwork
 DRIVER :=
 SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
-RTL_SOURCES := vsrc/accel/network.sv \
-  vsrc/accel/cnn.sv \
-  vsrc/compute/primitive/Activation.sv \
-  vsrc/compute/tile/ConvTile.sv \
-  vsrc/memory/local/WindowBuffer.sv \
-  vsrc/misc/MaxMin.sv \
-  vsrc/misc/StreamMap.sv \
-  vsrc/operators/cnn/Fullconnect.sv \
-  vsrc/operators/cnn/Pool.sv
+RTL_SOURCES := vsrc/accel/network.sv
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
 DRIVER := $(OPENACCEL_HOME)/tests/unit/operators/operators_main.cpp
@@ -88,7 +84,16 @@ SIM := $(OBJ)/V$(TOP)
 TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
 TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
 
+ifeq ($(DESIGN),network)
+DESCRIPTOR := $(RTL_DIR)/OpenAccelDescriptorPkg.sv
+rtl: $(DESCRIPTOR) $(RTL_FILES)
+
+$(DESCRIPTOR): $(NETWORK_IR) scripts/emit_network.py
+	@mkdir -p $(dir $@)
+	python3 scripts/emit_network.py --ir $(NETWORK_IR) --output $@
+else
 rtl: $(RTL_FILES)
+endif
 
 $(RTL_DIR)/%: vsrc/%
 	@mkdir -p $(dir $@)
