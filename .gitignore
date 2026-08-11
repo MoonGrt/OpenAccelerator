@@ -7,6 +7,10 @@ target
 .config.old
 /hw/build/
 /sw/build/
+/tests/*/build/
+/tests/build/
 /tools/fixdep/build/
 /.bsp/
 /.scala-build/
+__pycache__/
+*.pyc

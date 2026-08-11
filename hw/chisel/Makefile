@@ -12,11 +12,12 @@ BUILD := ../build
 RTL_ROOT := $(BUILD)/rtl/chisel
 WAVE_DIR := $(BUILD)/wave/chisel
 ALL_SCALA_SOURCES := $(shell find src/main/scala -type f -name '*.scala' | sort)
+NETWORK_HASH ?=
 
 ifeq ($(DESIGN),tpu)
 TOP := TPU
 GENERATOR := accel.TPUElaborate
-DRIVER := $(OPENACCEL_HOME)/hw/common/sim/tpu_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/systolic_array/systolic_array_main.cpp
 SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
 GENERATOR_ARGS := $(TPU_TILE_M) $(TPU_TILE_N) $(TPU_GRID_M) $(TPU_GRID_N) $(TPU_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
@@ -25,15 +26,27 @@ SCALA_SOURCES := src/main/scala/accel/tpu.scala \
 else ifeq ($(DESIGN),cnn)
 TOP := LeNet5
 GENERATOR := accel.LeNet5Elaborate
-DRIVER := $(OPENACCEL_HOME)/hw/common/sim/cnn_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/LeNet5/src/legacy_main.cpp
 SHAPE_KEY := fixed
 GENERATOR_ARGS :=
 DRIVER_FLAGS :=
 SCALA_SOURCES := src/main/scala/accel/cnn.scala
+else ifeq ($(DESIGN),network)
+ifeq ($(strip $(NETWORK_HASH)),)
+$(error NETWORK_HASH is required for DESIGN=network)
+endif
+TOP := OpenAccelNetwork
+GENERATOR := accel.OpenAccelNetworkElaborate
+DRIVER :=
+SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
+GENERATOR_ARGS :=
+DRIVER_FLAGS :=
+SCALA_SOURCES := src/main/scala/accel/network.scala \
+  src/main/scala/accel/cnn.scala
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
 GENERATOR := operators.OperatorTestTopElaborate
-DRIVER := $(OPENACCEL_HOME)/hw/common/sim/operators_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/operators/operators_main.cpp
 SHAPE_KEY := fixed
 GENERATOR_ARGS :=
 DRIVER_FLAGS :=
@@ -55,7 +68,7 @@ SCALA_SOURCES := src/main/scala/operators/OperatorTestTop.scala \
   src/main/scala/operators/tensor/LayoutConvert.scala \
   src/main/scala/operators/norm/LayerNorm.scala
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, or operators)
+$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)

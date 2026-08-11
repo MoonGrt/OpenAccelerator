@@ -38,7 +38,9 @@ help:
 	@echo "OpenAccel targets:"
 	@echo "  cnn_{verilog,chisel,spinal}_defconfig"
 	@echo "  menuconfig / savedefconfig"
-	@echo "  build / rtl / verilate / run / wave"
+	@echo "  make / run                 default tests/LeNet5 runtime regression"
+	@echo "  build / rtl / verilate / wave"
+	@echo "  legacy-cnn BACKEND=<backend>  fixed LeNet5 top regression"
 	@echo "  operators BACKEND=<backend> / operators-all"
 	@echo "  clean / clean-all / distclean"
 

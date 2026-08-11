@@ -1,0 +1,314 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "layout": "CHW",
+    "shape": [
+      1,
+      28,
+      28
+    ]
+  },
+  "layers": [
+    {
+      "groups": 1,
+      "input_shape": [
+        1,
+        28,
+        28
+      ],
+      "kernel": [
+        5,
+        5
+      ],
+      "name": "conv1",
+      "op": "conv2d",
+      "out_channels": 6,
+      "output_shape": [
+        6,
+        24,
+        24
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "parameters": {
+        "bias": {
+          "count": 6,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 0
+        },
+        "weight": {
+          "count": 150,
+          "dtype": "int8",
+          "file": "kernels.bin",
+          "offset": 0
+        }
+      },
+      "requantize": {
+        "file": "shifts.bin",
+        "offset": 0,
+        "round": "nearest_away"
+      },
+      "stride": [
+        1,
+        1
+      ]
+    },
+    {
+      "input_shape": [
+        6,
+        24,
+        24
+      ],
+      "name": "relu",
+      "op": "relu",
+      "output_shape": [
+        6,
+        24,
+        24
+      ],
+      "parameter": 0
+    },
+    {
+      "input_shape": [
+        6,
+        24,
+        24
+      ],
+      "kernel": [
+        2,
+        2
+      ],
+      "name": "max_pool2d",
+      "op": "max_pool2d",
+      "output_shape": [
+        6,
+        12,
+        12
+      ],
+      "stride": [
+        2,
+        2
+      ]
+    },
+    {
+      "groups": 1,
+      "input_shape": [
+        6,
+        12,
+        12
+      ],
+      "kernel": [
+        5,
+        5
+      ],
+      "name": "conv2",
+      "op": "conv2d",
+      "out_channels": 16,
+      "output_shape": [
+        16,
+        8,
+        8
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "parameters": {
+        "bias": {
+          "count": 16,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 6
+        },
+        "weight": {
+          "count": 2400,
+          "dtype": "int8",
+          "file": "kernels.bin",
+          "offset": 150
+        }
+      },
+      "requantize": {
+        "file": "shifts.bin",
+        "offset": 1,
+        "round": "nearest_away"
+      },
+      "stride": [
+        1,
+        1
+      ]
+    },
+    {
+      "input_shape": [
+        16,
+        8,
+        8
+      ],
+      "name": "relu_1",
+      "op": "relu",
+      "output_shape": [
+        16,
+        8,
+        8
+      ],
+      "parameter": 0
+    },
+    {
+      "input_shape": [
+        16,
+        8,
+        8
+      ],
+      "kernel": [
+        2,
+        2
+      ],
+      "name": "max_pool2d_1",
+      "op": "max_pool2d",
+      "output_shape": [
+        16,
+        4,
+        4
+      ],
+      "stride": [
+        2,
+        2
+      ]
+    },
+    {
+      "input_shape": [
+        16,
+        4,
+        4
+      ],
+      "name": "flatten",
+      "op": "flatten",
+      "output_shape": [
+        256
+      ]
+    },
+    {
+      "input_shape": [
+        256
+      ],
+      "name": "fc1",
+      "op": "linear",
+      "out_features": 120,
+      "output_shape": [
+        120
+      ],
+      "parameters": {
+        "bias": {
+          "count": 120,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 22
+        },
+        "weight": {
+          "count": 30720,
+          "dtype": "int8",
+          "file": "weights.bin",
+          "offset": 0
+        }
+      },
+      "requantize": {
+        "file": "shifts.bin",
+        "offset": 2,
+        "round": "nearest_away"
+      }
+    },
+    {
+      "input_shape": [
+        120
+      ],
+      "name": "relu_2",
+      "op": "relu",
+      "output_shape": [
+        120
+      ],
+      "parameter": 0
+    },
+    {
+      "input_shape": [
+        120
+      ],
+      "name": "fc2",
+      "op": "linear",
+      "out_features": 84,
+      "output_shape": [
+        84
+      ],
+      "parameters": {
+        "bias": {
+          "count": 84,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 142
+        },
+        "weight": {
+          "count": 10080,
+          "dtype": "int8",
+          "file": "weights.bin",
+          "offset": 30720
+        }
+      },
+      "requantize": {
+        "file": "shifts.bin",
+        "offset": 3,
+        "round": "nearest_away"
+      }
+    },
+    {
+      "input_shape": [
+        84
+      ],
+      "name": "relu_3",
+      "op": "relu",
+      "output_shape": [
+        84
+      ],
+      "parameter": 0
+    },
+    {
+      "input_shape": [
+        84
+      ],
+      "name": "fc3",
+      "op": "linear",
+      "out_features": 10,
+      "output_shape": [
+        10
+      ],
+      "parameters": {
+        "bias": {
+          "count": 10,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 226
+        },
+        "weight": {
+          "count": 840,
+          "dtype": "int8",
+          "file": "weights.bin",
+          "offset": 40800
+        }
+      }
+    }
+  ],
+  "name": "LeNet5",
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [
+      10
+    ]
+  },
+  "parameters": {
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 1
+}

@@ -50,11 +50,9 @@ verilate:
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(TPU_PARAMS) verilate
 
 run:
-	@if [ "$(ACCEL_DESIGN)" = cnn ]; then $(MAKE) -C common run; fi
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(TPU_PARAMS) verilate
 
 operator-test:
-	$(MAKE) -C common run
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=operators TOOL=$(TOOL) WAVE=n verilate
 
 wave:
@@ -69,7 +67,6 @@ clean:
 	$(MAKE) -C verilog clean
 	$(MAKE) -C chisel clean
 	$(MAKE) -C spinal clean
-	$(MAKE) -C common clean
 	rm -rf build
 
 clean-all: clean

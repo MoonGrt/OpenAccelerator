@@ -13,6 +13,8 @@ another backend's generated RTL.
 ## Features
 
 - Three independent HDL backends with matching source layouts.
+- A configuration-driven host runtime: network JSON to native backend RTL,
+  Verilator static library, stable C API, and one `openaccel-launch` program.
 - Modern MNIST LeNet-5:
   `Conv6 -> Pool -> Conv16 -> Pool -> FC120 -> FC84 -> FC10`.
 - Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
@@ -39,10 +41,13 @@ flowchart LR
     SPEC -. contract .-> C
     SPEC -. contract .-> S
 
-    V --> SIM["Shared Verilator<br/>regression"]
-    C --> SIM
-    S --> SIM
-    GOLDEN["C++ bit-exact<br/>golden models"] --> SIM
+    NET["PyTorch FX<br/>network.json"] --> CFG
+    V --> LIB["Verilator model<br/>libopenaccel.a"]
+    C --> LIB
+    S --> LIB
+    LIB --> RUN["sw/launch.cpp<br/>batch inference"]
+    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["tests/LeNet5"]
+    RUN --> TEST
 ```
 
 The three HDL paths implement the same external contracts independently. They
@@ -56,14 +61,19 @@ OpenAccel/
 ├── configs/                    # CNN backend defconfigs
 ├── docs/                       # LeNet-5 and TPU interface specifications
 ├── hw/
-│   ├── common/                 # shared C++ drivers and operator tests
+│   ├── common/                 # isolated minimal C++ operator smoke test
 │   ├── verilog/                # independent SystemVerilog implementation
 │   ├── chisel/                 # independent Chisel implementation
 │   └── spinal/                 # independent SpinalHDL implementation
-├── sw/cnn/LeNet5/
-│   ├── src/                    # training, export, fixed model, verification
-│   ├── params/                 # committed model and quantized parameters
-│   └── dataset/MNIST/          # original MNIST IDX files
+├── sw/
+│   ├── include/openaccel/      # stable public C runtime API
+│   ├── runtime/                # validation, generation and Verilator wrapper
+│   └── launch.cpp              # generic command-line entry point
+├── tests/
+│   ├── LeNet5/                 # network JSON, training, params, MNIST, regression
+│   └── unit/                   # opt-in low-level tests
+│       ├── operators/          # full operator Verilator driver
+│       └── systolic_array/     # tiled-array/TPU Verilator driver
 ├── scripts/                    # build/configuration integration
 └── tools/                      # Kconfig and fixdep sources
 ```
@@ -86,9 +96,10 @@ support backpressure; equal scores select the lowest class index.
   -> FC 84->10
 ```
 
-See [the LeNet-5 interface contract](docs/LENET5_INTERFACE.md) and
-[software-model guide](sw/cnn/LeNet5/README.md) for stream ordering,
-quantization, training, and parameter formats.
+See [the LeNet-5 interface contract](docs/LENET5_INTERFACE.md),
+[runtime contract](docs/RUNTIME.md), and
+[LeNet-5 test guide](tests/LeNet5/README.md) for stream ordering,
+configuration, quantization, training, and parameter formats.
 
 ## TPU
 
@@ -139,7 +150,8 @@ the library components they need; no generated RTL crosses backend boundaries.
 - Verilator for lint and shared simulation.
 - Java plus Mill or sbt for Chisel and SpinalHDL.
 - GTKWave to open generated VCD files.
-- Python, NumPy, and PyTorch only for retraining or full software verification.
+- Python and NumPy for the default LeNet-5 vector preparation and comparison.
+- PyTorch only for retraining, FX configuration export, or full verification.
 
 ## Configure and build
 
@@ -151,8 +163,10 @@ make cnn_verilog_defconfig
 # or: make cnn_spinal_defconfig
 
 make menuconfig              # optional interactive changes
-make rtl                     # prepare/generate RTL
-make run WAVE=n              # lint, build, and run the selected regression
+make                         # default: build and run tests/LeNet5
+make rtl                     # validate network.json and generate native RTL
+make build                   # build libopenaccel.a and openaccel-launch
+make run WAVE=n              # run ten bit-exact LeNet-5 samples
 ```
 
 The command line can temporarily override `.config`:
@@ -166,9 +180,11 @@ make run DESIGN=tpu BACKEND=spinal TOOL=mill \
   TPU_TILE_M=4 TPU_TILE_N=4 TPU_GRID_M=2 TPU_GRID_N=3 TPU_MAX_K=32 WAVE=n
 ```
 
-Build outputs are separated by backend, design, physical TPU shape, and trace
-mode. Repeating an unchanged `make run` reuses generated RTL and the Verilator
-executable.
+For CNN, the build cache is keyed by backend, Scala tool, canonical network
+SHA, and trace mode. Parameter-only updates are checked at launch time and do
+not rebuild RTL. TPU outputs remain separated by backend, tile/grid shape, and
+trace mode. Repeating an unchanged `make run` reuses generated RTL and the
+Verilator static library.
 
 ## Waveforms
 
@@ -179,9 +195,9 @@ make run BACKEND=verilog DESIGN=cnn WAVE=y
 make wave
 ```
 
-Waveforms are written to `hw/build/wave/<backend>/LeNet5.vcd` or
-`hw/build/wave/<backend>/TPU.vcd`. The top-level `wave` target runs the selected
-simulation and then opens its trace with GTKWave.
+The generated CNN runtime writes `tests/LeNet5/build/OpenAccelNetwork.vcd`;
+the TPU writes `hw/build/wave/<backend>/TPU.vcd`. The top-level `wave` target
+runs the selected simulation and then opens its trace with GTKWave.
 
 ## Software model
 
@@ -190,10 +206,28 @@ PyTorch or access the network. Reproduce or verify the model explicitly from
 its own directory:
 
 ```bash
-python3 -m pip install -r sw/cnn/LeNet5/requirements.txt
-make -C sw/cnn/LeNet5 train
-make -C sw/cnn/LeNet5 export
-make -C sw/cnn/LeNet5 verify
+python3 -m pip install -r tests/LeNet5/requirements.txt
+make -C tests/LeNet5 train
+make -C tests/LeNet5 config
+make -C tests/LeNet5 export
+make -C tests/LeNet5 verify
+```
+
+`config` traces the PyTorch model with FX and writes deterministic
+`network.json`; `export` binds quantized parameters to that network SHA.
+Ordinary `make`/`make run` never performs either operation and fails before
+RTL generation if configuration, manifest, parameters, or MNIST data are
+missing.
+
+The minimal test under `hw/common` is intentionally isolated. It can be run
+only with `make -C hw/common run`; root and `hw/Makefile` targets do not invoke
+its Makefile.
+
+The former fixed-top Verilator flow remains available only as an explicit
+cross-check:
+
+```bash
+make legacy-cnn BACKEND=verilog WAVE=n
 ```
 
 ## Cleaning

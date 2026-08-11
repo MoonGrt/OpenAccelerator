@@ -67,7 +67,7 @@ static void tick(VTPU &top) {
 }
 
 static int fail(const char *message) {
-  std::fprintf(stderr, "TPU regression: FAIL: %s\n", message);
+  std::fprintf(stderr, "Tiled systolic-array regression: FAIL: %s\n", message);
   close_wave();
   return 1;
 }
@@ -605,7 +605,7 @@ int main(int argc, char **argv) {
   top.final();
   close_wave();
   std::printf(
-    "TPU tiled regression: PASS tile=%dx%d grid=%dx%d maxK=%d\n",
+    "Tiled systolic-array regression: PASS tile=%dx%d grid=%dx%d maxK=%d\n",
     TPU_TILE_M, TPU_TILE_N, TPU_GRID_M, TPU_GRID_N, TPU_MAX_K);
   return 0;
 }

@@ -41,6 +41,6 @@ int32 bias and accumulates signed products. For shift `s`, positive results use
 `(acc + (1 << (s-1))) >> s` when `s>0`; non-positive values become zero and
 positive values saturate to 127. FC3 produces unsaturated int32 logits.
 
-The committed artifacts in `sw/cnn/LeNet5/params` are the single parameter
+The committed artifacts in `tests/LeNet5/params` are the single parameter
 source for software and HDL regression. Chisel and SystemVerilog do not read
 SpinalHDL sources or generated RTL.

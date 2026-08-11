@@ -11,17 +11,18 @@ BUILD := ../build
 RTL_ROOT := $(BUILD)/rtl/verilog
 ALL_RTL_SOURCES := $(shell find vsrc -type f -name '*.sv' | sort)
 WAVE_DIR := $(BUILD)/wave/verilog
+NETWORK_HASH ?=
 
 ifeq ($(DESIGN),tpu)
 TOP := TPU
-DRIVER := $(OPENACCEL_HOME)/hw/common/sim/tpu_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/systolic_array/systolic_array_main.cpp
 SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
 VERILATOR_PARAMS := -GTILE_M=$(TPU_TILE_M) -GTILE_N=$(TPU_TILE_N) -GGRID_M=$(TPU_GRID_M) -GGRID_N=$(TPU_GRID_N) -GMAX_K=$(TPU_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
 RTL_SOURCES := vsrc/accel/tpu.sv vsrc/compute/array/SystolicArray.sv
 else ifeq ($(DESIGN),cnn)
 TOP := LeNet5
-DRIVER := $(OPENACCEL_HOME)/hw/common/sim/cnn_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/LeNet5/src/legacy_main.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
@@ -33,9 +34,27 @@ RTL_SOURCES := vsrc/accel/cnn.sv \
   vsrc/misc/StreamMap.sv \
   vsrc/operators/cnn/Fullconnect.sv \
   vsrc/operators/cnn/Pool.sv
+else ifeq ($(DESIGN),network)
+ifeq ($(strip $(NETWORK_HASH)),)
+$(error NETWORK_HASH is required for DESIGN=network)
+endif
+TOP := OpenAccelNetwork
+DRIVER :=
+SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
+VERILATOR_PARAMS :=
+DRIVER_FLAGS :=
+RTL_SOURCES := vsrc/accel/network.sv \
+  vsrc/accel/cnn.sv \
+  vsrc/compute/primitive/Activation.sv \
+  vsrc/compute/tile/ConvTile.sv \
+  vsrc/memory/local/WindowBuffer.sv \
+  vsrc/misc/MaxMin.sv \
+  vsrc/misc/StreamMap.sv \
+  vsrc/operators/cnn/Fullconnect.sv \
+  vsrc/operators/cnn/Pool.sv
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
-DRIVER := $(OPENACCEL_HOME)/hw/common/sim/operators_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/operators/operators_main.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
@@ -57,7 +76,7 @@ RTL_SOURCES := vsrc/operators/OperatorTestTop.sv \
   vsrc/operators/tensor/LayoutConvert.sv \
   vsrc/operators/norm/LayerNorm.sv
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, or operators)
+$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)

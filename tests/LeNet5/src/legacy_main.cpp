@@ -182,7 +182,7 @@ static bool send_stream(VLeNet5 &top, size_t count, SetValid set_valid,
 int main(int argc, char **argv) {
   Verilated::commandArgs(argc, argv);
   const std::string root = argc > 1 ? argv[1] : ".";
-  const std::string base = root + "/sw/cnn/LeNet5";
+  const std::string base = root + "/tests/LeNet5";
   try {
     Parameters parameters{
       load_binary<int8_t>(base + "/params/kernels.bin", kKernelCount),

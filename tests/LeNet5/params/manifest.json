@@ -1,5 +1,6 @@
 {
   "architecture": "modern-mnist-lenet5-6-16-120-84-10",
+  "network_sha256": "a897e12d7bfc72fa1eeababd1e16c118eda91e0b3dbdfb85b6994d6ad98f2b7d",
   "seed": 2026,
   "weight_fraction_bits": [
     7,

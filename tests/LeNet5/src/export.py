@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,9 @@ import numpy as np
 from fixed import infer, load_export
 from mnist import first_index_per_class, load_split
 from model import build_model, load_npz
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "sw" / "runtime"))
+from config import load_json, network_sha  # noqa: E402
 
 
 def frac_bits(maximum):
@@ -33,10 +37,12 @@ def main():
     parser.add_argument("--data", default="dataset/MNIST")
     parser.add_argument("--model", default="params/float_model.npz")
     parser.add_argument("--output", default="params")
+    parser.add_argument("--network", default="network.json")
     args = parser.parse_args()
 
     import torch
 
+    network_digest = network_sha(load_json(Path(args.network)))
     model = load_npz(build_model(), args.model).eval()
     train_images, _ = load_split(args.data, True)
     maxima = np.zeros(4, dtype=np.float64)
@@ -93,6 +99,7 @@ def main():
     files = ("float_model.npz", "kernels.bin", "weights.bin", "biases.bin", "shifts.bin")
     manifest = {
         "architecture": "modern-mnist-lenet5-6-16-120-84-10",
+        "network_sha256": network_digest,
         "seed": 2026,
         "weight_fraction_bits": weight_fracs,
         "activation_fraction_bits": activation_fracs,
