@@ -1,16 +1,7 @@
 #!/usr/bin/env python3
-"""Modern 28x28 MNIST LeNet-5 model and safe NPZ serialization."""
+"""Modern 28x28 MNIST LeNet-5 model definition."""
 
-from pathlib import Path
-
-import numpy as np
-
-
-PARAMETER_NAMES = (
-    "conv1.weight", "conv1.bias", "conv2.weight", "conv2.bias",
-    "fc1.weight", "fc1.bias", "fc2.weight", "fc2.bias",
-    "fc3.weight", "fc3.bias",
-)
+MODEL_NAME = "LeNet5"
 
 
 def build_model():
@@ -41,24 +32,3 @@ def build_model():
             return logits
 
     return LeNet5()
-
-
-def save_npz(model, path):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    state = model.state_dict()
-    arrays = {name.replace(".", "_"): state[name].detach().cpu().numpy()
-              for name in PARAMETER_NAMES}
-    np.savez_compressed(path, **arrays)
-
-
-def load_npz(model, path):
-    import torch
-
-    archive = np.load(path, allow_pickle=False)
-    state = model.state_dict()
-    for name in PARAMETER_NAMES:
-        key = name.replace(".", "_")
-        state[name] = torch.from_numpy(archive[key]).to(dtype=state[name].dtype)
-    model.load_state_dict(state)
-    return model

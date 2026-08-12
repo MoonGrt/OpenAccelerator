@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
       load_binary<int8_t>(base + "/params/weights.bin", kWeightCount),
       load_binary<int32_t>(base + "/params/biases.bin", kBiasCount),
       load_binary<uint8_t>(base + "/params/shifts.bin", kShiftCount)};
-    Mnist mnist = load_mnist(base + "/dataset/MNIST");
+    Mnist mnist = load_mnist(root + "/tests/data/MNIST");
     std::array<unsigned, 10> sample{};
     sample.fill(mnist.count);
     for (unsigned i = 0; i < mnist.count; ++i)

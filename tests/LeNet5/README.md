@@ -1,7 +1,7 @@
 # 标准 LeNet-5 配置与端到端测试
 
 本目录是顶层 `make` 和 `make run` 的默认测试。它保存 PyTorch 网络、
-确定性的 `network.json`、NumPy 定点参考模型、MNIST 数据、训练工具和
+确定性的 `network.json`、共享 NumPy 定点参考模型、MNIST 数据、训练工具和
 已训练参数。普通回归只读取已提交工件，不会安装依赖、下载数据、训练、
 重新导出配置或重新量化。
 
@@ -26,18 +26,12 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `src/model.py` | PyTorch 网络定义和安全 NPZ 读写 |
-| `src/train.py` | 确定性浮点训练 |
-| `src/configure.py` | 使用 PyTorch FX 和形状传播生成 `network.json` |
-| `src/export.py` | 校准并导出 int8 权重、int32 bias 和移位量 |
-| `src/fixed.py` | NumPy 位精确定点推理模型 |
-| `src/mnist.py` | MNIST IDX 数据读取 |
-| `src/verify.py` | 在完整 10000 张 MNIST 测试集上验证精度 |
-| `src/prepare.py` | 生成十个类别的 launcher 输入与期望 `OAO1` 输出 |
-| `src/compare.py` | 逐位比较 launcher 输出与期望值 |
+| `src/model.py` | PyTorch 网络定义；保留 `src` 以容纳 LeNet5 核心源码 |
+| `src/legacy_main.cpp` | 固定 `LeNet5` 顶层的显式兼容性回归驱动 |
+| `../framework/` | 四网络共享的训练、FX 配置、量化、位精确推理与比较工具 |
 | `network.json` | 已提交的 schema v1 顺序网络配置 |
 | `params/` | 已提交的浮点模型、定点参数及 manifest |
-| `dataset/MNIST/` | 仓库自带的 MNIST IDX 数据 |
+| `../data/MNIST/` | 四个网络共享的 MNIST IDX 数据 |
 
 ## 使用方法
 

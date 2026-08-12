@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the PyTorch LeNet-5 graph as a deterministic OpenAccel JSON file."""
+"""Export a supported sequential PyTorch model as deterministic schema-v1 JSON."""
 
 from __future__ import annotations
 
@@ -9,12 +9,10 @@ import sys
 from pathlib import Path
 
 
-TEST_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = TEST_ROOT.parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "sw" / "runtime"))
 
 from config import canonical_bytes, validate_network  # noqa: E402
-from model import build_model  # noqa: E402
 
 
 def tensor_shape(node) -> list[int]:
@@ -55,11 +53,15 @@ def is_global_pool_size(value) -> bool:
     return value == 1 or (isinstance(value, (tuple, list)) and list(value) == [1, 1])
 
 
-def export_graph() -> dict:
+def export_graph(model_dir: Path) -> dict:
     import torch
     from torch import nn
     from torch.fx import symbolic_trace
     from torch.fx.passes.shape_prop import ShapeProp
+
+    model_source = model_dir if (model_dir / "model.py").is_file() else model_dir / "src"
+    sys.path.insert(0, str(model_source.resolve()))
+    from model import MODEL_NAME, build_model
 
     class InferenceGraph(nn.Module):
         def __init__(self):
@@ -145,13 +147,13 @@ def export_graph() -> dict:
             elif isinstance(target, nn.ReLU):
                 layer.update({"op": "relu", "parameter": 0})
             elif isinstance(target, nn.ReLU6):
-                layer.update({"op": "relu6", "parameter": 6})
+                layer.update({"op": "relu6", "parameter": 96})
             elif isinstance(target, nn.LeakyReLU):
                 layer.update({"op": "leaky_relu", "parameter": round(float(target.negative_slope) * 128)})
             elif isinstance(target, nn.Hardswish):
-                layer.update({"op": "hard_swish", "parameter": 3})
+                layer.update({"op": "hard_swish", "parameter": 48})
             elif isinstance(target, nn.GELU):
-                layer.update({"op": "gelu_approx", "parameter": 2})
+                layer.update({"op": "gelu_approx", "parameter": 0})
             else:
                 raise ValueError(f"unsupported module {node.target!r}: {type(target).__name__}")
         elif node.op == "call_function":
@@ -160,7 +162,7 @@ def export_graph() -> dict:
                 layer.update({"op": "relu", "parameter": 0})
             elif function in {"max_pool2d", "avg_pool2d"}:
                 kernel = node.args[1] if len(node.args) > 1 else node.kwargs["kernel_size"]
-                stride = node.kwargs.get("stride", kernel)
+                stride = node.kwargs.get("stride") or kernel
                 layer.update({
                     "op": "max_pool2d" if function == "max_pool2d" else "avg_pool2d",
                     "kernel": pair(kernel),
@@ -173,9 +175,9 @@ def export_graph() -> dict:
                         f"unsupported adaptive pooling at FX node {node.name!r}: {size}")
                 layer["op"] = "global_avg_pool2d"
             elif function == "hardswish":
-                layer.update({"op": "hard_swish", "parameter": 3})
+                layer.update({"op": "hard_swish", "parameter": 48})
             elif function == "gelu":
-                layer.update({"op": "gelu_approx", "parameter": 2})
+                layer.update({"op": "gelu_approx", "parameter": 0})
             else:
                 raise ValueError(f"unsupported function at FX node {node.name!r}: {function}")
         elif node.op == "call_method" and node.target == "flatten":
@@ -208,7 +210,7 @@ def export_graph() -> dict:
 
     config = {
         "schema_version": 1,
-        "name": "LeNet5",
+        "name": MODEL_NAME,
         "input": {"batch": 1, "dtype": "int8", "layout": "CHW", "shape": [1, 28, 28]},
         "layers": layers,
         "output": {"dtype": "int32", "shape": layers[-1]["output_shape"],
@@ -220,28 +222,30 @@ def export_graph() -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=TEST_ROOT / "network.json")
+    parser.add_argument("--model-dir", type=Path, default=Path.cwd())
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
-        contents = canonical_bytes(export_graph())
+        output = args.output or args.model_dir / "network.json"
+        contents = canonical_bytes(export_graph(args.model_dir))
     except (ImportError, ValueError) as error:
         print(f"LeNet5 configuration export failed: {error}", file=sys.stderr)
         return 2
     if args.check:
         try:
-            current = args.output.read_bytes()
+            current = output.read_bytes()
         except FileNotFoundError:
-            print(f"missing committed configuration: {args.output}", file=sys.stderr)
+            print(f"missing committed configuration: {output}", file=sys.stderr)
             return 2
         if current != contents:
-            print(f"committed configuration is stale: {args.output}", file=sys.stderr)
+            print(f"committed configuration is stale: {output}", file=sys.stderr)
             return 2
-        print(f"LeNet5 configuration is current: {args.output}")
+        print(f"network configuration is current: {output}")
         return 0
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(contents)
-    print(f"LeNet5 configuration written to {args.output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(contents)
+    print(f"network configuration written to {output}")
     return 0
 
 
