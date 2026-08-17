@@ -1,0 +1,117 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "layout": "CHW",
+    "shape": [
+      1,
+      28,
+      28
+    ]
+  },
+  "layers": [
+    {
+      "input_shape": [
+        1,
+        28,
+        28
+      ],
+      "name": "0",
+      "op": "flatten",
+      "output_shape": [
+        784
+      ]
+    },
+    {
+      "input_shape": [
+        784
+      ],
+      "name": "1",
+      "op": "linear",
+      "out_features": 128,
+      "output_shape": [
+        128
+      ],
+      "parameters": {
+        "bias": {
+          "count": 128,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 0
+        },
+        "weight": {
+          "count": 100352,
+          "dtype": "int8",
+          "file": "weights.bin",
+          "offset": 0
+        }
+      },
+      "requantize": {
+        "file": "shifts.bin",
+        "offset": 0,
+        "round": "nearest_away"
+      }
+    },
+    {
+      "elements": 128,
+      "input_shape": [
+        128
+      ],
+      "name": "2",
+      "op": "layer_norm",
+      "output_scale": 16,
+      "output_shape": [
+        128
+      ]
+    },
+    {
+      "input_shape": [
+        128
+      ],
+      "name": "3",
+      "op": "gelu_approx",
+      "output_shape": [
+        128
+      ],
+      "parameter": 0
+    },
+    {
+      "input_shape": [
+        128
+      ],
+      "name": "4",
+      "op": "linear",
+      "out_features": 10,
+      "output_shape": [
+        10
+      ],
+      "parameters": {
+        "bias": {
+          "count": 10,
+          "dtype": "int32-le",
+          "file": "biases.bin",
+          "offset": 128
+        },
+        "weight": {
+          "count": 1280,
+          "dtype": "int8",
+          "file": "weights.bin",
+          "offset": 100352
+        }
+      }
+    }
+  ],
+  "name": "TinyMLP",
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [
+      10
+    ]
+  },
+  "parameters": {
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 1
+}

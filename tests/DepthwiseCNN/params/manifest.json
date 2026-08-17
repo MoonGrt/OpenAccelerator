@@ -1,0 +1,80 @@
+{
+  "architecture": "DepthwiseCNN",
+  "counts": {
+    "biases": 42,
+    "kernels": 272,
+    "shifts": 3,
+    "weights": 23040
+  },
+  "float_test_accuracy": 0.9785,
+  "int8_test_accuracy": 0.9781,
+  "network_sha256": "15e503904228784971cc868ecf796f2bebc1d1625d7864f7f2639e0433b67451",
+  "quantization": {
+    "activation_fraction_bits": 4,
+    "gelu": "signed-int8-q4-lut",
+    "input_fraction_bits": 7,
+    "round": "nearest_away",
+    "weight_fraction_bits": [
+      7,
+      6,
+      7,
+      8
+    ]
+  },
+  "seed": 2026,
+  "sha256": {
+    "biases.bin": "eca839624b995f6c944c1f7314b6e0511fe3ba7a869b1827ed4861a3629efe7b",
+    "float_model.npz": "9187a72f4855d7f27074a83abae7a23df3dd3651b766985849a6adb4fc2a9f74",
+    "kernels.bin": "7337fbea537a2a343c0af3adce5dc1a6efb12144f0a324cd4c45325d6a09671b",
+    "shifts.bin": "ba38eefe5273c2eef5eefad3749da968b9301ab0e18558affd4a8bdec049dca7",
+    "weights.bin": "4eb7d275252c75187f662f9dc964e6637287befc243bb865dc7a2b80662eb123"
+  },
+  "shapes": {
+    "conv.weight": [
+      8,
+      1,
+      3,
+      3
+    ],
+    "depthwise.weight": [
+      8,
+      1,
+      3,
+      3
+    ],
+    "fc.weight": [
+      10,
+      2304
+    ],
+    "pointwise.weight": [
+      16,
+      8,
+      1,
+      1
+    ]
+  },
+  "shifts": [
+    10,
+    6,
+    7
+  ],
+  "storage": {
+    "biases.bin": "little-endian signed int32; weighted graph order",
+    "input": "round(pixel*127/255), CHW",
+    "kernels.bin": "signed int8; convolution layers in graph order; O,I,H,W",
+    "shifts.bin": "unsigned 6-bit values stored as bytes; non-final weighted graph order",
+    "weights.bin": "signed int8; linear layers in graph order; output,input"
+  },
+  "test_indices": [
+    3,
+    2,
+    1,
+    18,
+    4,
+    8,
+    11,
+    0,
+    61,
+    7
+  ]
+}

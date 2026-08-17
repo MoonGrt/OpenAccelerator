@@ -1,0 +1,72 @@
+{
+  "architecture": "TinyCNN",
+  "counts": {
+    "biases": 28,
+    "kernels": 798,
+    "shifts": 2,
+    "weights": 3000
+  },
+  "float_test_accuracy": 0.985,
+  "int8_test_accuracy": 0.9841,
+  "network_sha256": "1fb57f657f982723ead20ce6ff937e2383177e3f2348b2518e24db0fd8457c9c",
+  "quantization": {
+    "activation_fraction_bits": 4,
+    "gelu": "signed-int8-q4-lut",
+    "input_fraction_bits": 7,
+    "round": "nearest_away",
+    "weight_fraction_bits": [
+      7,
+      7,
+      7
+    ]
+  },
+  "seed": 2026,
+  "sha256": {
+    "biases.bin": "57aea39f8de8940fdda623c0a0cbe7973cb6cce21c0135665e100829daa1a4a3",
+    "float_model.npz": "2182b64e159784e58cb51323ce476dbf12535dc23742a9f6409b4d053c54067c",
+    "kernels.bin": "0f82867a26cac13d744b893d0a95e838c15605015fd4e509281224aae0fe8a0e",
+    "shifts.bin": "3b1b07a15d2ef91320f5ba771d97ab2ce9a7b8b5a0e8fc16fbc7fd9caaa3fc63",
+    "weights.bin": "dbe78e9fc6a156d3f4d1f2de7925b58a97c40cc1dde4b7ed27776e60fd722e7d"
+  },
+  "shapes": {
+    "conv1.weight": [
+      6,
+      1,
+      5,
+      5
+    ],
+    "conv2.weight": [
+      12,
+      6,
+      3,
+      3
+    ],
+    "fc.weight": [
+      10,
+      300
+    ]
+  },
+  "shifts": [
+    10,
+    7
+  ],
+  "storage": {
+    "biases.bin": "little-endian signed int32; weighted graph order",
+    "input": "round(pixel*127/255), CHW",
+    "kernels.bin": "signed int8; convolution layers in graph order; O,I,H,W",
+    "shifts.bin": "unsigned 6-bit values stored as bytes; non-final weighted graph order",
+    "weights.bin": "signed int8; linear layers in graph order; output,input"
+  },
+  "test_indices": [
+    3,
+    2,
+    1,
+    18,
+    4,
+    8,
+    11,
+    0,
+    61,
+    7
+  ]
+}
