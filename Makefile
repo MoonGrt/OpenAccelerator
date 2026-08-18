@@ -6,6 +6,7 @@ include $(OPENACCEL_HOME)/scripts/config.mk
 
 BACKEND ?= auto
 DESIGN ?= auto
+MODEL ?= LeNet5
 TOOL ?= $(if $(CONFIG_SBT),sbt,mill)
 WAVE ?= $(CONFIG_WAVE)
 TPU_TILE_M ?= $(if $(CONFIG_TPU_TILE_M),$(CONFIG_TPU_TILE_M),4)
@@ -15,6 +16,7 @@ TPU_GRID_N ?= $(if $(CONFIG_TPU_GRID_N),$(CONFIG_TPU_GRID_N),2)
 TPU_MAX_K ?= $(if $(CONFIG_TPU_MAX_K),$(CONFIG_TPU_MAX_K),32)
 SUPPORTED_BACKENDS := auto verilog chisel spinal
 SUPPORTED_DESIGNS := auto cnn tpu
+SUPPORTED_MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN
 GTKWAVE ?= gtkwave
 
 ifneq ($(filter $(BACKEND),$(SUPPORTED_BACKENDS)),$(BACKEND))
@@ -39,12 +41,18 @@ else
   ACCEL_DESIGN := $(DESIGN)
 endif
 
+ifeq ($(ACCEL_DESIGN),cnn)
+ifneq ($(filter $(MODEL),$(SUPPORTED_MODELS)),$(MODEL))
+$(error Unsupported MODEL=$(MODEL); use $(SUPPORTED_MODELS))
+endif
+endif
+
 build:
 	@if [ "$(ACCEL_DESIGN)" = tpu ]; then \
 	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
 	    TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) rtl; \
 	else \
-	  $(MAKE) -C tests/LeNet5 BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) build; \
+	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) build; \
 	fi
 
 rtl:
@@ -52,7 +60,7 @@ rtl:
 	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
 	    TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) rtl; \
 	else \
-	  $(MAKE) -C tests/LeNet5 BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) rtl; \
+	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) rtl; \
 	fi
 
 verilate: build
@@ -62,8 +70,18 @@ run:
 	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
 	    TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) run; \
 	else \
-	  $(MAKE) -C tests/LeNet5 BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) run; \
+	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) run; \
 	fi
+
+networks:
+	@for model in $(SUPPORTED_MODELS); do \
+	  $(MAKE) run DESIGN=cnn MODEL=$$model BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) || exit $$?; \
+	done
+
+networks-all:
+	@for backend in verilog chisel spinal; do \
+	  $(MAKE) networks DESIGN=cnn BACKEND=$$backend TOOL=$(TOOL) WAVE=$(WAVE) || exit $$?; \
+	done
 
 operators:
 	$(MAKE) -C hw BACKEND=$(BACKEND) TOOL=$(TOOL) operator-test
@@ -81,8 +99,8 @@ wave:
 	  $(MAKE) run DESIGN=tpu BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y; \
 	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=y wave; \
 	else \
-	  $(MAKE) -C tests/LeNet5 BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y run; \
-	  $(GTKWAVE) tests/LeNet5/build/OpenAccelNetwork.vcd >/dev/null 2>&1 & \
+	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y run; \
+	  $(GTKWAVE) tests/$(MODEL)/build/OpenAccelNetwork.vcd >/dev/null 2>&1 & \
 	fi
 
 clean:
@@ -98,4 +116,4 @@ clean-all: clean
 	$(MAKE) -C tools/fixdep clean
 	@echo "All generated and Scala intermediate files have been removed."
 
-.PHONY: build rtl verilate run operators operators-all legacy-cnn wave clean clean-all
+.PHONY: build rtl verilate run networks networks-all operators operators-all legacy-cnn wave clean clean-all

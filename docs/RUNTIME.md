@@ -20,7 +20,7 @@ PyTorch model --FX/ShapeProp--> network.json
                    libopenaccel.a + openaccel-launch
 ```
 
-`tests/LeNet5/network.json` uses schema version 1. It records batch-one CHW
+Each `tests/<MODEL>/network.json` uses schema version 1. It records batch-one CHW
 int8 input shape, a strictly sequential list of layers, every input/output
 shape, parameter bindings and requantization slots, an int32 logits output,
 and the relative manifest path. Validation rejects unknown operators,
@@ -30,9 +30,15 @@ incorrect parameter counts before RTL generation.
 The schema recognizes standard/depthwise/pointwise convolution, Identity,
 ReLU, ReLU6, LeakyReLU, HardSwish, integer GELU approximation, 2x2 max/average
 pooling, global average pooling, Flatten, fully connected, and integer
-LayerNorm. The first native emitter profile is the committed modern LeNet-5;
-other valid profiles are rejected explicitly until their backend schedulers
-are enabled, so a partial or silently incorrect RTL model is never emitted.
+LayerNorm. The validator lowers every accepted graph to a backend-neutral IR
+containing opcodes, tensor capacities, parameter offsets and scheduling data.
+All three native executors consume that IR at generation/elaboration time and
+reuse one signed MAC with double-buffered activation storage.
+
+The canonical GELU is a committed 256-entry signed-int8 Q4 LUT generated from
+the tanh approximation with nearest-away rounding. It is independent of the
+HardSwish datapath. ReLU6 uses Q4 threshold 96, LeakyReLU uses 13/128, and
+HardSwish uses the Q4 half-interval 48.
 
 `network.json` contains no backend selection. `BACKEND=verilog|chisel|spinal`
 chooses an independent emitter; `auto` follows `.config`. Chisel and

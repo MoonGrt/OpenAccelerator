@@ -5,7 +5,7 @@
 
 OpenAccel is a hardware-acceleration playground with independent
 SystemVerilog, Chisel, and SpinalHDL implementations. It currently provides a
-bit-exact quantized LeNet-5 accelerator and a generation-time configurable,
+bit-exact configuration-driven neural-network accelerator and a generation-time configurable,
 joinable systolic-array TPU. Shared files define interfaces, test vectors, and
 transaction-level verification only; one HDL backend never wraps or consumes
 another backend's generated RTL.
@@ -15,11 +15,11 @@ another backend's generated RTL.
 - Three independent HDL backends with matching source layouts.
 - A configuration-driven host runtime: network JSON to native backend RTL,
   Verilator static library, stable C API, and one `openaccel-launch` program.
-- Modern MNIST LeNet-5:
+- Four configuration-driven MNIST regressions, including modern LeNet-5:
   `Conv6 -> Pool -> Conv16 -> Pool -> FC120 -> FC84 -> FC10`.
 - Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
   floating-point model.
-- 98.97% floating-point and 98.96% fixed-point accuracy on the complete
+- All four committed models meet their accuracy gates on the complete
   10,000-image MNIST test set.
 - Shared Verilator regression comparing every int32 logit and final class
   against a bit-exact C++ golden model.
@@ -46,7 +46,7 @@ flowchart LR
     C --> LIB
     S --> LIB
     LIB --> RUN["sw/launch.cpp<br/>batch inference"]
-    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["tests/LeNet5"]
+    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["four network regressions"]
     RUN --> TEST
 ```
 
@@ -70,7 +70,12 @@ OpenAccel/
 │   ├── runtime/                # validation, generation and Verilator wrapper
 │   └── launch.cpp              # generic command-line entry point
 ├── tests/
-│   ├── LeNet5/                 # network JSON, training, params, MNIST, regression
+│   ├── data/MNIST/             # shared repository MNIST IDX files
+│   ├── framework/              # FX export, IR golden model, quantization, regression
+│   ├── LeNet5/                 # default network configuration and parameters
+│   ├── TinyMLP/                # LayerNorm and independent Q4 GELU coverage
+│   ├── TinyCNN/                # convolution and mixed pooling coverage
+│   ├── DepthwiseCNN/           # depthwise/pointwise, ReLU6, HardSwish and spatial FC
 │   └── unit/                   # opt-in low-level tests
 │       ├── operators/          # full operator Verilator driver
 │       └── systolic_array/     # tiled-array/TPU Verilator driver
@@ -175,6 +180,10 @@ The command line can temporarily override `.config`:
 make run DESIGN=cnn BACKEND=verilog WAVE=n
 make run DESIGN=cnn BACKEND=chisel TOOL=mill WAVE=n
 make run DESIGN=cnn BACKEND=spinal TOOL=sbt WAVE=n
+make run DESIGN=cnn MODEL=TinyMLP BACKEND=verilog WAVE=n
+make run DESIGN=cnn MODEL=TinyCNN BACKEND=chisel TOOL=mill WAVE=n
+make networks BACKEND=verilog WAVE=n       # four models, one backend
+make networks-all TOOL=mill WAVE=n         # four models, all backends
 
 make run DESIGN=tpu BACKEND=spinal TOOL=mill \
   TPU_TILE_M=4 TPU_TILE_N=4 TPU_GRID_M=2 TPU_GRID_N=3 TPU_MAX_K=32 WAVE=n
@@ -195,7 +204,7 @@ make run BACKEND=verilog DESIGN=cnn WAVE=y
 make wave
 ```
 
-The generated CNN runtime writes `tests/LeNet5/build/OpenAccelNetwork.vcd`;
+The generated CNN runtime writes `tests/<MODEL>/build/OpenAccelNetwork.vcd`;
 the TPU writes `hw/build/wave/<backend>/TPU.vcd`. The top-level `wave` target
 runs the selected simulation and then opens its trace with GTKWave.
 
@@ -204,6 +213,13 @@ runs the selected simulation and then opens its trace with GTKWave.
 Ordinary hardware regression uses committed parameters and does not invoke
 PyTorch or access the network. Reproduce or verify the model explicitly from
 its own directory:
+
+| Model | Floating point | Fixed point |
+| --- | ---: | ---: |
+| LeNet5 | 98.97% | 98.96% |
+| TinyMLP | 97.63% | 97.61% |
+| TinyCNN | 98.50% | 98.41% |
+| DepthwiseCNN | 97.85% | 97.81% |
 
 ```bash
 python3 -m pip install -r tests/LeNet5/requirements.txt
