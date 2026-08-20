@@ -1,3 +1,3 @@
 FLOAT_THRESHOLD := 0.970
 QUANT_THRESHOLD := 0.965
-include ../framework/network.mk
+include ../../sw/framework/network.mk
