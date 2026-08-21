@@ -1,52 +1,83 @@
 {
   "architecture": "TinyMLP",
-  "counts": {
-    "biases": 138,
-    "kernels": 0,
-    "shifts": 1,
-    "weights": 101632
-  },
+  "artifact_schema": 2,
+  "byte_size": 102188,
+  "file": "parameters.bin",
   "float_test_accuracy": 0.9763,
   "int8_test_accuracy": 0.9761,
-  "network_sha256": "38d4aefb454b583ff1c97a08fd6ab7e2db40745ca3b1c0930c1dde135229af4c",
+  "network_sha256": "e53cd8744417ae66ca313b0d1d6d04dde15ee06fd9558b0d47bebbc5aef42dc3",
   "quantization": {
     "activation_fraction_bits": 4,
-    "gelu": "signed-int8-q4-lut",
     "input_fraction_bits": 7,
+    "layer_norm_gamma_fraction_bits": 6,
     "round": "nearest_away",
-    "weight_fraction_bits": [
-      7,
-      6
-    ]
+    "softmax": "q0.7-exp-lut"
   },
+  "schema_version": 2,
   "seed": 2026,
   "sha256": {
-    "biases.bin": "8916309f3ecbd5d0e5f59603454d39b033eaee77ae25048030735e561ba1ed75",
     "float_model.npz": "f3cdcfc8be7449991e877778dd1dda5d6276cb817aa5e04a5d31957adfd7e89a",
-    "kernels.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "shifts.bin": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
-    "weights.bin": "217589bac4177e53f032793d380999d27e04a0697c9e8f82a0c2cde155d89ac6"
+    "parameters.bin": "53f517067f97db0ce026392c8bf1120a16849dd10d43132d28fc21ae5b29bb4f"
   },
-  "shapes": {
-    "1.weight": [
-      128,
-      784
-    ],
-    "4.weight": [
-      10,
-      128
-    ]
-  },
-  "shifts": [
-    10
+  "tensors": [
+    {
+      "byte_size": 100352,
+      "count": 100352,
+      "dtype": "int8",
+      "id": 0,
+      "name": "1.weight",
+      "offset_bytes": 0,
+      "shape": [
+        128,
+        784
+      ]
+    },
+    {
+      "byte_size": 512,
+      "count": 128,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "1.bias",
+      "offset_bytes": 100352,
+      "shape": [
+        128
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "1.shift",
+      "offset_bytes": 100864,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 1280,
+      "count": 1280,
+      "dtype": "int8",
+      "id": 3,
+      "name": "4.weight",
+      "offset_bytes": 100868,
+      "shape": [
+        10,
+        128
+      ]
+    },
+    {
+      "byte_size": 40,
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "4.bias",
+      "offset_bytes": 102148,
+      "shape": [
+        10
+      ]
+    }
   ],
-  "storage": {
-    "biases.bin": "little-endian signed int32; weighted graph order",
-    "input": "round(pixel*127/255), CHW",
-    "kernels.bin": "signed int8; convolution layers in graph order; O,I,H,W",
-    "shifts.bin": "unsigned 6-bit values stored as bytes; non-final weighted graph order",
-    "weights.bin": "signed int8; linear layers in graph order; output,input"
-  },
   "test_indices": [
     3,
     2,

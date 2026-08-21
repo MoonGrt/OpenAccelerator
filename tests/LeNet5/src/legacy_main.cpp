@@ -89,6 +89,47 @@ struct Parameters {
   std::vector<uint8_t> shifts;
 };
 
+static Parameters load_parameters_blob(const std::string &path) {
+  auto blob = load_binary<uint8_t>(path, 45152);
+  size_t cursor = 0;
+  auto align = [&]() { cursor = (cursor + 3) & ~size_t(3); };
+  auto int8_tensor = [&](size_t count) {
+    align(); std::vector<int8_t> value(count);
+    for (size_t i = 0; i < count; ++i) value[i] = static_cast<int8_t>(blob[cursor++]);
+    return value;
+  };
+  auto int32_tensor = [&](size_t count) {
+    align(); std::vector<int32_t> value(count);
+    for (size_t i = 0; i < count; ++i) {
+      value[i] = static_cast<int32_t>(uint32_t(blob[cursor]) |
+          (uint32_t(blob[cursor + 1]) << 8) | (uint32_t(blob[cursor + 2]) << 16) |
+          (uint32_t(blob[cursor + 3]) << 24));
+      cursor += 4;
+    }
+    return value;
+  };
+  auto byte_tensor = [&](size_t count) {
+    align(); std::vector<uint8_t> value(count);
+    for (size_t i = 0; i < count; ++i) value[i] = blob[cursor++];
+    return value;
+  };
+  Parameters result;
+  auto conv1 = int8_tensor(150); auto bias1 = int32_tensor(6); auto shift1 = byte_tensor(1);
+  auto conv2 = int8_tensor(2400); auto bias2 = int32_tensor(16); auto shift2 = byte_tensor(1);
+  auto fc1 = int8_tensor(30720); auto bias3 = int32_tensor(120); auto shift3 = byte_tensor(1);
+  auto fc2 = int8_tensor(10080); auto bias4 = int32_tensor(84); auto shift4 = byte_tensor(1);
+  auto fc3 = int8_tensor(840); auto bias5 = int32_tensor(10);
+  result.kernels.insert(result.kernels.end(), conv1.begin(), conv1.end());
+  result.kernels.insert(result.kernels.end(), conv2.begin(), conv2.end());
+  result.weights.insert(result.weights.end(), fc1.begin(), fc1.end());
+  result.weights.insert(result.weights.end(), fc2.begin(), fc2.end());
+  result.weights.insert(result.weights.end(), fc3.begin(), fc3.end());
+  for (auto *part : {&bias1, &bias2, &bias3, &bias4, &bias5})
+    result.biases.insert(result.biases.end(), part->begin(), part->end());
+  result.shifts = {shift1[0], shift2[0], shift3[0], shift4[0]};
+  return result;
+}
+
 static std::array<int32_t, 10> golden(const uint8_t *pixels,
                                       const Parameters &parameters) {
   std::array<int8_t, 784> image{};
@@ -184,11 +225,7 @@ int main(int argc, char **argv) {
   const std::string root = argc > 1 ? argv[1] : ".";
   const std::string base = root + "/tests/LeNet5";
   try {
-    Parameters parameters{
-      load_binary<int8_t>(base + "/params/kernels.bin", kKernelCount),
-      load_binary<int8_t>(base + "/params/weights.bin", kWeightCount),
-      load_binary<int32_t>(base + "/params/biases.bin", kBiasCount),
-      load_binary<uint8_t>(base + "/params/shifts.bin", kShiftCount)};
+    Parameters parameters = load_parameters_blob(base + "/params/parameters.bin");
     Mnist mnist = load_mnist(root + "/tests/data/MNIST");
     std::array<unsigned, 10> sample{};
     sample.fill(mnist.count);

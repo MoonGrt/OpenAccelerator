@@ -2,116 +2,172 @@
   "input": {
     "batch": 1,
     "dtype": "int8",
+    "frac_bits": 7,
     "layout": "CHW",
     "shape": [
       1,
       28,
       28
-    ]
+    ],
+    "tensor": "input"
   },
-  "layers": [
+  "name": "TinyMLP",
+  "nodes": [
     {
-      "input_shape": [
-        1,
-        28,
-        28
+      "attrs": {},
+      "inputs": [
+        "input"
       ],
-      "name": "0",
+      "name": "_0",
       "op": "flatten",
+      "output": "_0",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
       "output_shape": [
         784
-      ]
+      ],
+      "parameters": {}
     },
     {
-      "input_shape": [
-        784
+      "attrs": {
+        "out_features": 128
+      },
+      "inputs": [
+        "_0"
       ],
-      "name": "1",
+      "name": "_1",
       "op": "linear",
-      "out_features": 128,
+      "output": "_1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         128
       ],
       "parameters": {
-        "bias": {
-          "count": 128,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 0
-        },
-        "weight": {
-          "count": 100352,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 0
-        }
+        "bias": 1,
+        "weight": 0
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 0,
-        "round": "nearest_away"
+        "round": "nearest_away",
+        "shift": 2
       }
     },
     {
-      "elements": 128,
-      "input_shape": [
-        128
+      "attrs": {
+        "elements": 128,
+        "output_scale": 16
+      },
+      "inputs": [
+        "_1"
       ],
-      "name": "2",
+      "name": "_2",
       "op": "layer_norm",
-      "output_scale": 16,
+      "output": "_2",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         128
-      ]
+      ],
+      "parameters": {}
     },
     {
-      "input_shape": [
-        128
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "_2"
       ],
-      "name": "3",
+      "name": "_3",
       "op": "gelu_approx",
+      "output": "_3",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         128
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        128
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": [
+        "_3"
       ],
-      "name": "4",
+      "name": "_4",
       "op": "linear",
-      "out_features": 10,
+      "output": "_4",
+      "output_dtype": "int32",
       "output_shape": [
         10
       ],
       "parameters": {
-        "bias": {
-          "count": 10,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 128
-        },
-        "weight": {
-          "count": 1280,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 100352
-        }
+        "bias": 4,
+        "weight": 3
       }
     }
   ],
-  "name": "TinyMLP",
   "output": {
     "classes": 10,
     "dtype": "int32",
     "emit_argmax": true,
     "shape": [
       10
-    ]
+    ],
+    "tensor": "_4"
   },
+  "parameter_tensors": [
+    {
+      "count": 100352,
+      "dtype": "int8",
+      "id": 0,
+      "name": "1.weight",
+      "shape": [
+        128,
+        784
+      ]
+    },
+    {
+      "count": 128,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "1.bias",
+      "shape": [
+        128
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "1.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 1280,
+      "dtype": "int8",
+      "id": 3,
+      "name": "4.weight",
+      "shape": [
+        10,
+        128
+      ]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "4.bias",
+      "shape": [
+        10
+      ]
+    }
+  ],
   "parameters": {
+    "file": "params/parameters.bin",
     "manifest": "params/manifest.json"
   },
-  "schema_version": 1
+  "schema_version": 2
 }

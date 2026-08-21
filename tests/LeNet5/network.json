@@ -2,313 +2,455 @@
   "input": {
     "batch": 1,
     "dtype": "int8",
+    "frac_bits": 7,
     "layout": "CHW",
     "shape": [
       1,
       28,
       28
-    ]
+    ],
+    "tensor": "input"
   },
-  "layers": [
+  "name": "LeNet5",
+  "nodes": [
     {
-      "groups": 1,
-      "input_shape": [
-        1,
-        28,
-        28
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          5,
+          5
+        ],
+        "out_channels": 6,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "input"
       ],
-      "kernel": [
-        5,
-        5
-      ],
-      "name": "conv1",
+      "name": "wrapped_conv1",
       "op": "conv2d",
-      "out_channels": 6,
+      "output": "wrapped_conv1",
+      "output_dtype": "int8",
+      "output_frac_bits": 5,
       "output_shape": [
         6,
         24,
         24
       ],
-      "padding": [
-        0,
-        0
-      ],
       "parameters": {
-        "bias": {
-          "count": 6,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 0
-        },
-        "weight": {
-          "count": 150,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 0
-        }
+        "bias": 1,
+        "weight": 0
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 0,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 2
+      }
     },
     {
-      "input_shape": [
-        6,
-        24,
-        24
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "wrapped_conv1"
       ],
       "name": "relu",
       "op": "relu",
+      "output": "relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 5,
       "output_shape": [
         6,
         24,
         24
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        6,
-        24,
-        24
-      ],
-      "kernel": [
-        2,
-        2
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "relu"
       ],
       "name": "max_pool2d",
       "op": "max_pool2d",
+      "output": "max_pool2d",
+      "output_dtype": "int8",
+      "output_frac_bits": 5,
       "output_shape": [
         6,
         12,
         12
       ],
-      "stride": [
-        2,
-        2
-      ]
+      "parameters": {}
     },
     {
-      "groups": 1,
-      "input_shape": [
-        6,
-        12,
-        12
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          5,
+          5
+        ],
+        "out_channels": 16,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "max_pool2d"
       ],
-      "kernel": [
-        5,
-        5
-      ],
-      "name": "conv2",
+      "name": "wrapped_conv2",
       "op": "conv2d",
-      "out_channels": 16,
+      "output": "wrapped_conv2",
+      "output_dtype": "int8",
+      "output_frac_bits": 3,
       "output_shape": [
         16,
         8,
         8
-      ],
-      "padding": [
-        0,
-        0
       ],
       "parameters": {
-        "bias": {
-          "count": 16,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 6
-        },
-        "weight": {
-          "count": 2400,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 150
-        }
+        "bias": 4,
+        "weight": 3
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 1,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 5
+      }
     },
     {
-      "input_shape": [
-        16,
-        8,
-        8
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "wrapped_conv2"
       ],
       "name": "relu_1",
       "op": "relu",
+      "output": "relu_1",
+      "output_dtype": "int8",
+      "output_frac_bits": 3,
       "output_shape": [
         16,
         8,
         8
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        16,
-        8,
-        8
-      ],
-      "kernel": [
-        2,
-        2
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "relu_1"
       ],
       "name": "max_pool2d_1",
       "op": "max_pool2d",
+      "output": "max_pool2d_1",
+      "output_dtype": "int8",
+      "output_frac_bits": 3,
       "output_shape": [
         16,
         4,
         4
       ],
-      "stride": [
-        2,
-        2
-      ]
+      "parameters": {}
     },
     {
-      "input_shape": [
-        16,
-        4,
-        4
+      "attrs": {
+        "shape": [
+          256
+        ]
+      },
+      "inputs": [
+        "max_pool2d_1"
       ],
       "name": "flatten",
-      "op": "flatten",
+      "op": "reshape",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 3,
       "output_shape": [
         256
-      ]
+      ],
+      "parameters": {}
     },
     {
-      "input_shape": [
-        256
+      "attrs": {
+        "out_features": 120
+      },
+      "inputs": [
+        "flatten"
       ],
-      "name": "fc1",
+      "name": "wrapped_fc1",
       "op": "linear",
-      "out_features": 120,
+      "output": "wrapped_fc1",
+      "output_dtype": "int8",
+      "output_frac_bits": 2,
       "output_shape": [
         120
       ],
       "parameters": {
-        "bias": {
-          "count": 120,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 22
-        },
-        "weight": {
-          "count": 30720,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 0
-        }
+        "bias": 7,
+        "weight": 6
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 2,
-        "round": "nearest_away"
+        "round": "nearest_away",
+        "shift": 8
       }
     },
     {
-      "input_shape": [
-        120
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "wrapped_fc1"
       ],
       "name": "relu_2",
       "op": "relu",
+      "output": "relu_2",
+      "output_dtype": "int8",
+      "output_frac_bits": 2,
       "output_shape": [
         120
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        120
+      "attrs": {
+        "out_features": 84
+      },
+      "inputs": [
+        "relu_2"
       ],
-      "name": "fc2",
+      "name": "wrapped_fc2",
       "op": "linear",
-      "out_features": 84,
+      "output": "wrapped_fc2",
+      "output_dtype": "int8",
+      "output_frac_bits": 2,
       "output_shape": [
         84
       ],
       "parameters": {
-        "bias": {
-          "count": 84,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 142
-        },
-        "weight": {
-          "count": 10080,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 30720
-        }
+        "bias": 10,
+        "weight": 9
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 3,
-        "round": "nearest_away"
+        "round": "nearest_away",
+        "shift": 11
       }
     },
     {
-      "input_shape": [
-        84
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "wrapped_fc2"
       ],
       "name": "relu_3",
       "op": "relu",
+      "output": "relu_3",
+      "output_dtype": "int8",
+      "output_frac_bits": 2,
       "output_shape": [
         84
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        84
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": [
+        "relu_3"
       ],
-      "name": "fc3",
+      "name": "wrapped_fc3",
       "op": "linear",
-      "out_features": 10,
+      "output": "wrapped_fc3",
+      "output_dtype": "int32",
       "output_shape": [
         10
       ],
       "parameters": {
-        "bias": {
-          "count": 10,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 226
-        },
-        "weight": {
-          "count": 840,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 40800
-        }
+        "bias": 13,
+        "weight": 12
       }
     }
   ],
-  "name": "LeNet5",
   "output": {
     "classes": 10,
     "dtype": "int32",
     "emit_argmax": true,
     "shape": [
       10
-    ]
+    ],
+    "tensor": "wrapped_fc3"
   },
+  "parameter_tensors": [
+    {
+      "count": 150,
+      "dtype": "int8",
+      "id": 0,
+      "name": "conv1.weight",
+      "shape": [
+        6,
+        1,
+        5,
+        5
+      ]
+    },
+    {
+      "count": 6,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "conv1.bias",
+      "shape": [
+        6
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "conv1.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 2400,
+      "dtype": "int8",
+      "id": 3,
+      "name": "conv2.weight",
+      "shape": [
+        16,
+        6,
+        5,
+        5
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "conv2.bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "conv2.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 30720,
+      "dtype": "int8",
+      "id": 6,
+      "name": "fc1.weight",
+      "shape": [
+        120,
+        256
+      ]
+    },
+    {
+      "count": 120,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "fc1.bias",
+      "shape": [
+        120
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "fc1.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 10080,
+      "dtype": "int8",
+      "id": 9,
+      "name": "fc2.weight",
+      "shape": [
+        84,
+        120
+      ]
+    },
+    {
+      "count": 84,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "fc2.bias",
+      "shape": [
+        84
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 11,
+      "name": "fc2.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 840,
+      "dtype": "int8",
+      "id": 12,
+      "name": "fc3.weight",
+      "shape": [
+        10,
+        84
+      ]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 13,
+      "name": "fc3.bias",
+      "shape": [
+        10
+      ]
+    }
+  ],
   "parameters": {
+    "file": "params/parameters.bin",
     "manifest": "params/manifest.json"
   },
-  "schema_version": 1
+  "schema_version": 2
 }

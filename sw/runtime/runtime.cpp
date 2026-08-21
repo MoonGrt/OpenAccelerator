@@ -162,8 +162,8 @@ void tick(oa_model *model) {
   model->top->clk = 1; evaluate(model);
 }
 
-bool send_parameter(oa_model *model, uint8_t kind, uint32_t value) {
-  model->top->param_kind = kind;
+bool send_parameter(oa_model *model, uint16_t id, uint32_t value) {
+  model->top->param_id = id;
   model->top->param_data = value;
   model->top->param_valid = 1;
   for (unsigned timeout = 0; timeout < 100000; ++timeout) {
@@ -173,22 +173,6 @@ bool send_parameter(oa_model *model, uint8_t kind, uint32_t value) {
   }
   model->top->param_valid = 0;
   return false;
-}
-
-bool verify_file(const std::string &root, const char *name, size_t size,
-                 const std::string &expected, std::vector<uint8_t> *contents,
-                 std::string *error) {
-  const std::string path = root + "/" + name;
-  if (!load_file(path, contents, error)) return false;
-  if (contents->size() != size) {
-    *error = "wrong file size: " + path;
-    return false;
-  }
-  if (digest(*contents) != expected) {
-    *error = "SHA256 mismatch: " + path;
-    return false;
-  }
-  return true;
 }
 
 bool json_string_after(const std::string &text, const std::string &key,
@@ -266,22 +250,14 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
   const size_t sha_section = manifest.find("\"sha256\"");
   if (sha_section == std::string::npos)
     return fail(model, OA_PARAMETER_ERROR, "parameter manifest has no sha256 section");
-  std::string kernel_sha, weight_sha, bias_sha, shift_sha;
-  if (!json_string_after(manifest, "kernels.bin", sha_section, &kernel_sha) ||
-      !json_string_after(manifest, "weights.bin", sha_section, &weight_sha) ||
-      !json_string_after(manifest, "biases.bin", sha_section, &bias_sha) ||
-      !json_string_after(manifest, "shifts.bin", sha_section, &shift_sha))
+  std::string parameter_sha;
+  if (!json_string_after(manifest, "parameters.bin", sha_section, &parameter_sha))
     return fail(model, OA_PARAMETER_ERROR, "parameter manifest is missing a runtime artifact SHA256");
-  std::vector<uint8_t> kernels, weights, biases, shifts;
-  if (!verify_file(parameter_root, "kernels.bin", OA_KERNEL_COUNT,
-                   kernel_sha, &kernels, &model->error) ||
-      !verify_file(parameter_root, "weights.bin", OA_WEIGHT_COUNT,
-                   weight_sha, &weights, &model->error) ||
-      !verify_file(parameter_root, "biases.bin", OA_BIAS_COUNT * 4,
-                   bias_sha, &biases, &model->error) ||
-      !verify_file(parameter_root, "shifts.bin", OA_SHIFT_COUNT,
-                   shift_sha, &shifts, &model->error))
+  std::vector<uint8_t> blob;
+  if (!load_file(std::string(parameter_root) + "/parameters.bin", &blob, &model->error))
     return OA_PARAMETER_ERROR;
+  if (digest(blob) != parameter_sha)
+    return fail(model, OA_PARAMETER_ERROR, "SHA256 mismatch: parameters.bin");
   oa_model_reset(model);
   // An input presented before every parameter bank is complete must be
   // rejected without consuming or modifying it.
@@ -294,30 +270,40 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
     return fail(model, OA_CONFIG_ERROR, "network accepted input before parameters were complete");
   }
   model->top->input_valid = 0;
-  // Interleave parameter kinds while preserving order within each bank.  This
-  // exercises the contract that the four ready/valid streams are independent.
-  const size_t rounds = std::max(std::max(kernels.size(), weights.size()),
-                                 std::max(static_cast<size_t>(OA_BIAS_COUNT), shifts.size()));
-  for (size_t index = 0; index < rounds; ++index) {
-    if (index < kernels.size() && !send_parameter(model, 0, kernels[index]))
-      return fail(model, OA_TIMEOUT, "kernel parameter timeout");
-    if (index < weights.size() && !send_parameter(model, 1, weights[index]))
-      return fail(model, OA_TIMEOUT, "weight parameter timeout");
-    if (index < OA_BIAS_COUNT) {
-      const size_t offset = index * 4;
-      const uint32_t value = uint32_t(biases[offset]) | (uint32_t(biases[offset + 1]) << 8) |
-                             (uint32_t(biases[offset + 2]) << 16) | (uint32_t(biases[offset + 3]) << 24);
-      if (!send_parameter(model, 2, value)) return fail(model, OA_TIMEOUT, "bias parameter timeout");
-    }
-    if (index < shifts.size() && !send_parameter(model, 3, shifts[index]))
-      return fail(model, OA_TIMEOUT, "shift parameter timeout");
+  std::vector<size_t> offsets(OA_PARAM_TENSOR_COUNT);
+  size_t blob_end = 0, rounds = 0;
+  for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id) {
+    blob_end = (blob_end + 3u) & ~size_t(3u);
+    offsets[id] = blob_end;
+    blob_end += OA_PARAM_COUNTS[id] * OA_PARAM_WIDTHS[id];
+    rounds = std::max(rounds, static_cast<size_t>(OA_PARAM_COUNTS[id]));
   }
-  // Every bank is exact-sized.  A producer that attempts one additional
-  // element must observe ready low for all four kinds.
+  if (blob_end > blob.size())
+    return fail(model, OA_PARAMETER_ERROR, "parameters.bin is shorter than the compiled tensor table");
+  for (size_t index = 0; index < blob.size(); ++index) {
+    bool payload = false;
+    for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id)
+      payload |= index >= offsets[id] && index < offsets[id] + OA_PARAM_COUNTS[id] * OA_PARAM_WIDTHS[id];
+    if (!payload && blob[index] != 0)
+      return fail(model, OA_PARAMETER_ERROR, "parameters.bin has non-zero alignment padding");
+  }
+  // Interleave tensor IDs while preserving the implicit counter of each ID.
+  for (size_t index = 0; index < rounds; ++index) {
+    for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id) if (index < OA_PARAM_COUNTS[id]) {
+      const size_t offset = offsets[id] + index * OA_PARAM_WIDTHS[id];
+      uint32_t value = blob[offset];
+      if (OA_PARAM_WIDTHS[id] == 4)
+        value |= uint32_t(blob[offset + 1]) << 8 | uint32_t(blob[offset + 2]) << 16 |
+                 uint32_t(blob[offset + 3]) << 24;
+      if (!send_parameter(model, static_cast<uint16_t>(id), value))
+        return fail(model, OA_TIMEOUT, "parameter tensor timeout");
+    }
+  }
+  // Every tensor is exact-sized and an invalid ID must also be rejected.
   model->top->param_valid = 1;
   model->top->param_data = 0;
-  for (uint8_t kind = 0; kind < 4; ++kind) {
-    model->top->param_kind = kind;
+  for (size_t id = 0; id <= OA_PARAM_TENSOR_COUNT; ++id) {
+    model->top->param_id = id == OA_PARAM_TENSOR_COUNT ? 65535u : id;
     evaluate(model);
     if (model->top->param_ready) {
       model->top->param_valid = 0;
@@ -354,7 +340,7 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input,
   bool stalled = false;
   uint16_t stalled_index = 0;
   int32_t stalled_data = 0;
-  for (unsigned cycle = 0; cycle < 2000000 && received < OA_SCORE_COUNT; ++cycle) {
+  for (size_t cycle = 0; cycle < OA_INFER_TIMEOUT_CYCLES && received < OA_SCORE_COUNT; ++cycle) {
     model->top->score_ready = (cycle & 3u) != 1u;
     evaluate(model);
     if (stalled && (!model->top->score_valid || model->top->score_index != stalled_index ||

@@ -2,231 +2,313 @@
   "input": {
     "batch": 1,
     "dtype": "int8",
+    "frac_bits": 7,
     "layout": "CHW",
     "shape": [
       1,
       28,
       28
-    ]
+    ],
+    "tensor": "input"
   },
-  "layers": [
+  "name": "TinyCNN",
+  "nodes": [
     {
-      "groups": 1,
-      "input_shape": [
-        1,
-        28,
-        28
-      ],
-      "kernel": [
-        5,
-        5
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          5,
+          5
+        ],
+        "out_channels": 6,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "input"
       ],
       "name": "conv1",
       "op": "conv2d",
-      "out_channels": 6,
+      "output": "conv1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         6,
         24,
         24
       ],
-      "padding": [
-        0,
-        0
-      ],
       "parameters": {
-        "bias": {
-          "count": 6,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 0
-        },
-        "weight": {
-          "count": 150,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 0
-        }
+        "bias": 1,
+        "weight": 0
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 0,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 2
+      }
     },
     {
-      "input_shape": [
-        6,
-        24,
-        24
+      "attrs": {
+        "parameter": 13
+      },
+      "inputs": [
+        "conv1"
       ],
       "name": "act1",
       "op": "leaky_relu",
+      "output": "act1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         6,
         24,
         24
       ],
-      "parameter": 13
+      "parameters": {}
     },
     {
-      "input_shape": [
-        6,
-        24,
-        24
-      ],
-      "kernel": [
-        2,
-        2
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "act1"
       ],
       "name": "pool1",
       "op": "avg_pool2d",
+      "output": "pool1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         6,
         12,
         12
       ],
-      "stride": [
-        2,
-        2
-      ]
+      "parameters": {}
     },
     {
-      "groups": 1,
-      "input_shape": [
-        6,
-        12,
-        12
-      ],
-      "kernel": [
-        3,
-        3
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 12,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "pool1"
       ],
       "name": "conv2",
       "op": "conv2d",
-      "out_channels": 12,
+      "output": "conv2",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         12,
         10,
         10
       ],
-      "padding": [
-        0,
-        0
-      ],
       "parameters": {
-        "bias": {
-          "count": 12,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 6
-        },
-        "weight": {
-          "count": 648,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 150
-        }
+        "bias": 4,
+        "weight": 3
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 1,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 5
+      }
     },
     {
-      "input_shape": [
-        12,
-        10,
-        10
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "conv2"
       ],
       "name": "act2",
       "op": "relu",
+      "output": "act2",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         12,
         10,
         10
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        12,
-        10,
-        10
-      ],
-      "kernel": [
-        2,
-        2
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "act2"
       ],
       "name": "pool2",
       "op": "max_pool2d",
+      "output": "pool2",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         12,
         5,
         5
       ],
-      "stride": [
-        2,
-        2
-      ]
+      "parameters": {}
     },
     {
-      "input_shape": [
-        12,
-        5,
-        5
+      "attrs": {},
+      "inputs": [
+        "pool2"
       ],
       "name": "flatten",
       "op": "flatten",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         300
-      ]
+      ],
+      "parameters": {}
     },
     {
-      "input_shape": [
-        300
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": [
+        "flatten"
       ],
       "name": "fc",
       "op": "linear",
-      "out_features": 10,
+      "output": "fc",
+      "output_dtype": "int32",
       "output_shape": [
         10
       ],
       "parameters": {
-        "bias": {
-          "count": 10,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 18
-        },
-        "weight": {
-          "count": 3000,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 0
-        }
+        "bias": 7,
+        "weight": 6
       }
     }
   ],
-  "name": "TinyCNN",
   "output": {
     "classes": 10,
     "dtype": "int32",
     "emit_argmax": true,
     "shape": [
       10
-    ]
+    ],
+    "tensor": "fc"
   },
+  "parameter_tensors": [
+    {
+      "count": 150,
+      "dtype": "int8",
+      "id": 0,
+      "name": "conv1.weight",
+      "shape": [
+        6,
+        1,
+        5,
+        5
+      ]
+    },
+    {
+      "count": 6,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "conv1.bias",
+      "shape": [
+        6
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "conv1.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 648,
+      "dtype": "int8",
+      "id": 3,
+      "name": "conv2.weight",
+      "shape": [
+        12,
+        6,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 12,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "conv2.bias",
+      "shape": [
+        12
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "conv2.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 3000,
+      "dtype": "int8",
+      "id": 6,
+      "name": "fc.weight",
+      "shape": [
+        10,
+        300
+      ]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "fc.bias",
+      "shape": [
+        10
+      ]
+    }
+  ],
   "parameters": {
+    "file": "params/parameters.bin",
     "manifest": "params/manifest.json"
   },
-  "schema_version": 1
+  "schema_version": 2
 }

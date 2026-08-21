@@ -2,271 +2,375 @@
   "input": {
     "batch": 1,
     "dtype": "int8",
+    "frac_bits": 7,
     "layout": "CHW",
     "shape": [
       1,
       28,
       28
-    ]
+    ],
+    "tensor": "input"
   },
-  "layers": [
+  "name": "DepthwiseCNN",
+  "nodes": [
     {
-      "groups": 1,
-      "input_shape": [
-        1,
-        28,
-        28
-      ],
-      "kernel": [
-        3,
-        3
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 8,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "input"
       ],
       "name": "conv",
       "op": "conv2d",
-      "out_channels": 8,
+      "output": "conv",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         8,
         26,
         26
       ],
-      "padding": [
-        0,
-        0
-      ],
       "parameters": {
-        "bias": {
-          "count": 8,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 0
-        },
-        "weight": {
-          "count": 72,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 0
-        }
+        "bias": 1,
+        "weight": 0
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 0,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 2
+      }
     },
     {
-      "input_shape": [
-        8,
-        26,
-        26
+      "attrs": {
+        "parameter": 96
+      },
+      "inputs": [
+        "conv"
       ],
       "name": "relu6",
       "op": "relu6",
+      "output": "relu6",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         8,
         26,
         26
       ],
-      "parameter": 96
+      "parameters": {}
     },
     {
-      "groups": 8,
-      "input_shape": [
-        8,
-        26,
-        26
-      ],
-      "kernel": [
-        3,
-        3
+      "attrs": {
+        "groups": 8,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 8,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "relu6"
       ],
       "name": "depthwise",
       "op": "depthwise_conv2d",
-      "out_channels": 8,
+      "output": "depthwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         8,
         24,
         24
       ],
-      "padding": [
-        0,
-        0
-      ],
       "parameters": {
-        "bias": {
-          "count": 8,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 8
-        },
-        "weight": {
-          "count": 72,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 72
-        }
+        "bias": 4,
+        "weight": 3
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 1,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 5
+      }
     },
     {
-      "input_shape": [
-        8,
-        24,
-        24
+      "attrs": {
+        "parameter": 48
+      },
+      "inputs": [
+        "depthwise"
       ],
       "name": "hardswish",
       "op": "hard_swish",
+      "output": "hardswish",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         8,
         24,
         24
       ],
-      "parameter": 48
+      "parameters": {}
     },
     {
-      "input_shape": [
-        8,
-        24,
-        24
-      ],
-      "kernel": [
-        2,
-        2
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "hardswish"
       ],
       "name": "pool",
       "op": "max_pool2d",
+      "output": "pool",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         8,
         12,
         12
       ],
-      "stride": [
-        2,
-        2
-      ]
+      "parameters": {}
     },
     {
-      "groups": 1,
-      "input_shape": [
-        8,
-        12,
-        12
-      ],
-      "kernel": [
-        1,
-        1
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 16,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "pool"
       ],
       "name": "pointwise",
       "op": "pointwise_conv2d",
-      "out_channels": 16,
+      "output": "pointwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         16,
         12,
         12
       ],
-      "padding": [
-        0,
-        0
-      ],
       "parameters": {
-        "bias": {
-          "count": 16,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 16
-        },
-        "weight": {
-          "count": 128,
-          "dtype": "int8",
-          "file": "kernels.bin",
-          "offset": 144
-        }
+        "bias": 7,
+        "weight": 6
       },
       "requantize": {
-        "file": "shifts.bin",
-        "offset": 2,
-        "round": "nearest_away"
-      },
-      "stride": [
-        1,
-        1
-      ]
+        "round": "nearest_away",
+        "shift": 8
+      }
     },
     {
-      "input_shape": [
-        16,
-        12,
-        12
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "pointwise"
       ],
       "name": "identity",
       "op": "identity",
+      "output": "identity",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         16,
         12,
         12
       ],
-      "parameter": 0
+      "parameters": {}
     },
     {
-      "input_shape": [
-        16,
-        12,
-        12
+      "attrs": {},
+      "inputs": [
+        "identity"
       ],
       "name": "flatten",
       "op": "flatten",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
       "output_shape": [
         2304
-      ]
+      ],
+      "parameters": {}
     },
     {
-      "input_shape": [
-        2304
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": [
+        "flatten"
       ],
       "name": "fc",
       "op": "linear",
-      "out_features": 10,
+      "output": "fc",
+      "output_dtype": "int32",
       "output_shape": [
         10
       ],
       "parameters": {
-        "bias": {
-          "count": 10,
-          "dtype": "int32-le",
-          "file": "biases.bin",
-          "offset": 32
-        },
-        "weight": {
-          "count": 23040,
-          "dtype": "int8",
-          "file": "weights.bin",
-          "offset": 0
-        }
+        "bias": 10,
+        "weight": 9
       }
     }
   ],
-  "name": "DepthwiseCNN",
   "output": {
     "classes": 10,
     "dtype": "int32",
     "emit_argmax": true,
     "shape": [
       10
-    ]
+    ],
+    "tensor": "fc"
   },
+  "parameter_tensors": [
+    {
+      "count": 72,
+      "dtype": "int8",
+      "id": 0,
+      "name": "conv.weight",
+      "shape": [
+        8,
+        1,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "conv.bias",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "conv.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 72,
+      "dtype": "int8",
+      "id": 3,
+      "name": "depthwise.weight",
+      "shape": [
+        8,
+        1,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "depthwise.bias",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "depthwise.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 128,
+      "dtype": "int8",
+      "id": 6,
+      "name": "pointwise.weight",
+      "shape": [
+        16,
+        8,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "pointwise.bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "pointwise.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 23040,
+      "dtype": "int8",
+      "id": 9,
+      "name": "fc.weight",
+      "shape": [
+        10,
+        2304
+      ]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "fc.bias",
+      "shape": [
+        10
+      ]
+    }
+  ],
   "parameters": {
+    "file": "params/parameters.bin",
     "manifest": "params/manifest.json"
   },
-  "schema_version": 1
+  "schema_version": 2
 }

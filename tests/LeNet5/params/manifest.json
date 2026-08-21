@@ -1,72 +1,189 @@
 {
-  "architecture": "modern-mnist-lenet5-6-16-120-84-10",
-  "network_sha256": "a897e12d7bfc72fa1eeababd1e16c118eda91e0b3dbdfb85b6994d6ad98f2b7d",
+  "architecture": "LeNet5",
+  "artifact_schema": 2,
+  "byte_size": 45152,
+  "file": "parameters.bin",
+  "float_test_accuracy": 0.9897,
+  "int8_test_accuracy": 0.9896,
+  "network_sha256": "ca00b00263942f5978418311b0d39eca687ff65a60fc4f3d4b371cbf34d030c3",
+  "quantization": {
+    "activation_fraction_bits": 4,
+    "input_fraction_bits": 7,
+    "layer_norm_gamma_fraction_bits": 6,
+    "round": "nearest_away",
+    "softmax": "q0.7-exp-lut"
+  },
+  "schema_version": 2,
   "seed": 2026,
-  "weight_fraction_bits": [
-    7,
-    7,
-    7,
-    7,
-    7
-  ],
-  "activation_fraction_bits": [
-    5,
-    3,
-    2,
-    2
-  ],
-  "shifts": [
-    9,
-    9,
-    8,
-    7
-  ],
-  "counts": {
-    "kernels": 2550,
-    "weights": 41640,
-    "biases": 236,
-    "shifts": 4
+  "sha256": {
+    "float_model.npz": "dfa671864e3f2ac8f7af24ec450e87f9c38d8e6e59a657297fa4851283747487",
+    "parameters.bin": "47c5a6f67c058b2e280cb9531fcac5236bc94dbd28d81426c82843176b4dad20"
   },
-  "shapes": {
-    "conv1_weight": [
-      6,
-      1,
-      5,
-      5
-    ],
-    "conv2_weight": [
-      16,
-      6,
-      5,
-      5
-    ],
-    "fc1_weight": [
-      120,
-      256
-    ],
-    "fc2_weight": [
-      84,
-      120
-    ],
-    "fc3_weight": [
-      10,
-      84
-    ],
-    "biases": [
-      6,
-      16,
-      120,
-      84,
-      10
-    ]
-  },
-  "storage": {
-    "kernels.bin": "signed int8; Conv1 then Conv2; O,I,H,W",
-    "weights.bin": "signed int8; FC1,FC2,FC3; output,input",
-    "biases.bin": "little-endian signed int32; Conv1,Conv2,FC1,FC2,FC3",
-    "shifts.bin": "unsigned 6-bit values stored as bytes; Conv1,Conv2,FC1,FC2",
-    "input": "round(pixel*127/255), row-major signed int8 in range 0..127"
-  },
+  "tensors": [
+    {
+      "byte_size": 150,
+      "count": 150,
+      "dtype": "int8",
+      "id": 0,
+      "name": "conv1.weight",
+      "offset_bytes": 0,
+      "shape": [
+        6,
+        1,
+        5,
+        5
+      ]
+    },
+    {
+      "byte_size": 24,
+      "count": 6,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "conv1.bias",
+      "offset_bytes": 152,
+      "shape": [
+        6
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "conv1.shift",
+      "offset_bytes": 176,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 2400,
+      "count": 2400,
+      "dtype": "int8",
+      "id": 3,
+      "name": "conv2.weight",
+      "offset_bytes": 180,
+      "shape": [
+        16,
+        6,
+        5,
+        5
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "conv2.bias",
+      "offset_bytes": 2580,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "conv2.shift",
+      "offset_bytes": 2644,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 30720,
+      "count": 30720,
+      "dtype": "int8",
+      "id": 6,
+      "name": "fc1.weight",
+      "offset_bytes": 2648,
+      "shape": [
+        120,
+        256
+      ]
+    },
+    {
+      "byte_size": 480,
+      "count": 120,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "fc1.bias",
+      "offset_bytes": 33368,
+      "shape": [
+        120
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "fc1.shift",
+      "offset_bytes": 33848,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 10080,
+      "count": 10080,
+      "dtype": "int8",
+      "id": 9,
+      "name": "fc2.weight",
+      "offset_bytes": 33852,
+      "shape": [
+        84,
+        120
+      ]
+    },
+    {
+      "byte_size": 336,
+      "count": 84,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "fc2.bias",
+      "offset_bytes": 43932,
+      "shape": [
+        84
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 11,
+      "name": "fc2.shift",
+      "offset_bytes": 44268,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 840,
+      "count": 840,
+      "dtype": "int8",
+      "id": 12,
+      "name": "fc3.weight",
+      "offset_bytes": 44272,
+      "shape": [
+        10,
+        84
+      ]
+    },
+    {
+      "byte_size": 40,
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 13,
+      "name": "fc3.bias",
+      "offset_bytes": 45112,
+      "shape": [
+        10
+      ]
+    }
+  ],
   "test_indices": [
     3,
     2,
@@ -78,14 +195,5 @@
     0,
     61,
     7
-  ],
-  "float_test_accuracy": 0.9897,
-  "int8_test_accuracy": 0.9896,
-  "sha256": {
-    "float_model.npz": "dfa671864e3f2ac8f7af24ec450e87f9c38d8e6e59a657297fa4851283747487",
-    "kernels.bin": "bbcaa2d9186fb3e6011be1dc9bd7509009d7e60aba7ab15f73d2e576ce515b58",
-    "weights.bin": "a6dcd1ad4db49baeb2b1a9e3cc4a2d16c48a58d3e00f2e5d0374dfc41c640ce1",
-    "biases.bin": "835a1a9eb944b8199e4dc5a7b777e67b1ed0f8156fc6aa7fde97699da5fee842",
-    "shifts.bin": "d9cae7ad6446d5ecb2570a7e2d1eb139fbf8eee3fa4f7cfce97ee18a7d13a3c1"
-  }
+  ]
 }
