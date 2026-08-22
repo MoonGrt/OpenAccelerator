@@ -1,0 +1,355 @@
+{
+  "architecture": "TinyTransformer",
+  "artifact_schema": 2,
+  "byte_size": 3892,
+  "file": "parameters.bin",
+  "float_test_accuracy": 0.9507,
+  "int8_test_accuracy": 0.9392,
+  "network_sha256": "bdcb26d835331581565360b86cfd634d4703c08f7630c1af6f101163affa5d73",
+  "quantization": {
+    "activation_fraction_bits": 4,
+    "input_fraction_bits": 7,
+    "layer_norm_gamma_fraction_bits": 6,
+    "round": "nearest_away",
+    "softmax": "q0.7-exp-lut"
+  },
+  "schema_version": 2,
+  "seed": 2026,
+  "sha256": {
+    "float_model.npz": "28f9a5cd340208eaccc0c62c674c8581095ff9f080e974c4ccfb4f63a3322495",
+    "parameters.bin": "97cd6c25fdc7c936698fcb1b1c57cd0bbcf3ea2a5bfc15f1cbb2ff76673678bc"
+  },
+  "tensors": [
+    {
+      "byte_size": 784,
+      "count": 784,
+      "dtype": "int8",
+      "id": 0,
+      "name": "patch_embed.weight",
+      "offset_bytes": 0,
+      "shape": [
+        16,
+        1,
+        7,
+        7
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "patch_embed.bias",
+      "offset_bytes": 784,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "patch_embed.shift",
+      "offset_bytes": 848,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 256,
+      "count": 256,
+      "dtype": "int8",
+      "id": 3,
+      "name": "position",
+      "offset_bytes": 852,
+      "shape": [
+        16,
+        16
+      ]
+    },
+    {
+      "byte_size": 16,
+      "count": 16,
+      "dtype": "int8",
+      "id": 4,
+      "name": "norm1.weight",
+      "offset_bytes": 1108,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 16,
+      "count": 16,
+      "dtype": "int8",
+      "id": 5,
+      "name": "norm1.bias",
+      "offset_bytes": 1124,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 256,
+      "count": 256,
+      "dtype": "int8",
+      "id": 6,
+      "name": "q_proj.weight",
+      "offset_bytes": 1140,
+      "shape": [
+        16,
+        16
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "q_proj.bias",
+      "offset_bytes": 1396,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "q_proj.shift",
+      "offset_bytes": 1460,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 256,
+      "count": 256,
+      "dtype": "int8",
+      "id": 9,
+      "name": "k_proj.weight",
+      "offset_bytes": 1464,
+      "shape": [
+        16,
+        16
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "k_proj.bias",
+      "offset_bytes": 1720,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 11,
+      "name": "k_proj.shift",
+      "offset_bytes": 1784,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 256,
+      "count": 256,
+      "dtype": "int8",
+      "id": 12,
+      "name": "v_proj.weight",
+      "offset_bytes": 1788,
+      "shape": [
+        16,
+        16
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 13,
+      "name": "v_proj.bias",
+      "offset_bytes": 2044,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 14,
+      "name": "v_proj.shift",
+      "offset_bytes": 2108,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 256,
+      "count": 256,
+      "dtype": "int8",
+      "id": 15,
+      "name": "out_proj.weight",
+      "offset_bytes": 2112,
+      "shape": [
+        16,
+        16
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 16,
+      "name": "out_proj.bias",
+      "offset_bytes": 2368,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 17,
+      "name": "out_proj.shift",
+      "offset_bytes": 2432,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 16,
+      "count": 16,
+      "dtype": "int8",
+      "id": 18,
+      "name": "norm2.weight",
+      "offset_bytes": 2436,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 16,
+      "count": 16,
+      "dtype": "int8",
+      "id": 19,
+      "name": "norm2.bias",
+      "offset_bytes": 2452,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 512,
+      "count": 512,
+      "dtype": "int8",
+      "id": 20,
+      "name": "fc1.weight",
+      "offset_bytes": 2468,
+      "shape": [
+        32,
+        16
+      ]
+    },
+    {
+      "byte_size": 128,
+      "count": 32,
+      "dtype": "int32-le",
+      "id": 21,
+      "name": "fc1.bias",
+      "offset_bytes": 2980,
+      "shape": [
+        32
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 22,
+      "name": "fc1.shift",
+      "offset_bytes": 3108,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 512,
+      "count": 512,
+      "dtype": "int8",
+      "id": 23,
+      "name": "fc2.weight",
+      "offset_bytes": 3112,
+      "shape": [
+        16,
+        32
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 24,
+      "name": "fc2.bias",
+      "offset_bytes": 3624,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 25,
+      "name": "fc2.shift",
+      "offset_bytes": 3688,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 160,
+      "count": 160,
+      "dtype": "int8",
+      "id": 26,
+      "name": "classifier.weight",
+      "offset_bytes": 3692,
+      "shape": [
+        10,
+        16
+      ]
+    },
+    {
+      "byte_size": 40,
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 27,
+      "name": "classifier.bias",
+      "offset_bytes": 3852,
+      "shape": [
+        10
+      ]
+    }
+  ],
+  "test_indices": [
+    3,
+    2,
+    1,
+    18,
+    4,
+    8,
+    11,
+    0,
+    61,
+    7
+  ]
+}
