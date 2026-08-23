@@ -1,302 +1,126 @@
-// Backend-native schema-v1 sequential network executor.
-// OpenAccelDescriptorPkg is generated independently for this backend.
-module OpenAccelNetwork (
-  input wire clk, input wire reset, input wire enable,
-  input wire param_valid, output wire param_ready,
-  input wire [1:0] param_kind, input wire signed [31:0] param_data,
-  input wire input_valid, output wire input_ready,
-  input wire signed [7:0] input_data,
-  output wire score_valid, input wire score_ready,
-  output wire [15:0] score_index, output wire signed [31:0] score_data,
-  output wire class_valid, input wire class_ready,
-  output wire [15:0] class_data
-);
-  import OpenAccelDescriptorPkg::*;
-
-  localparam integer KERNEL_DEPTH = OA_KERNEL_COUNT > 0 ? OA_KERNEL_COUNT : 1;
-  localparam integer WEIGHT_DEPTH = OA_WEIGHT_COUNT > 0 ? OA_WEIGHT_COUNT : 1;
-  localparam integer BIAS_DEPTH = OA_BIAS_COUNT > 0 ? OA_BIAS_COUNT : 1;
-  localparam integer SHIFT_DEPTH = OA_SHIFT_COUNT > 0 ? OA_SHIFT_COUNT : 1;
-  localparam [3:0] S_INPUT=0, S_LAYER=1, S_MAC=2, S_COPY=3, S_POOL=4,
-                   S_GAP=5, S_LN_SUM=6, S_LN_VAR=7, S_LN_OUT=8,
-                   S_SCORE=9, S_CLASS=10;
-  localparam integer OP_CONV=1, OP_DEPTHWISE=2, OP_POINTWISE=3,
-      OP_IDENTITY=4, OP_RELU=5, OP_RELU6=6, OP_LEAKY=7,
-      OP_HARDSWISH=8, OP_GELU=9, OP_MAXPOOL=10, OP_AVGPOOL=11,
-      OP_GAP=12, OP_FLATTEN=13, OP_LINEAR=14, OP_LAYERNORM=15;
-
-  reg signed [7:0] kernels [0:KERNEL_DEPTH-1];
-  reg signed [7:0] weights [0:WEIGHT_DEPTH-1];
-  reg signed [31:0] biases [0:BIAS_DEPTH-1];
-  reg [5:0] shifts [0:SHIFT_DEPTH-1];
-  reg signed [7:0] activation0 [0:OA_MAX_TENSOR-1];
-  reg signed [7:0] activation1 [0:OA_MAX_TENSOR-1];
-  reg signed [31:0] logits [0:OA_SCORE_COUNT-1];
-
-  integer kernel_count, weight_count, bias_count, shift_count, input_count;
-  integer layer_index, output_index, inner_index;
-  integer source_index, weight_index, inner_limit;
-  integer oc, out_row, out_col, in_channel, kernel_row, kernel_col;
-  integer local_channel, group_index, group_in, group_out;
-  integer pool_row, pool_col;
-  reg source_bank;
-  reg [3:0] state;
-  reg signed [63:0] accumulator, sum_value, mean_value, variance_value;
-  reg [31:0] denominator;
-  reg signed [31:0] best_score;
-  reg [15:0] best_class;
-
-  wire parameters_full = kernel_count == OA_KERNEL_COUNT &&
-                         weight_count == OA_WEIGHT_COUNT &&
-                         bias_count == OA_BIAS_COUNT && shift_count == OA_SHIFT_COUNT;
-  assign param_ready = state == S_INPUT && input_count == 0 &&
-      ((param_kind == 0 && kernel_count < OA_KERNEL_COUNT) ||
-       (param_kind == 1 && weight_count < OA_WEIGHT_COUNT) ||
-       (param_kind == 2 && bias_count < OA_BIAS_COUNT) ||
-       (param_kind == 3 && shift_count < OA_SHIFT_COUNT));
-  assign input_ready = state == S_INPUT && parameters_full && enable && !param_valid;
-  assign score_valid = state == S_SCORE;
-  assign score_index = output_index[15:0];
-  assign score_data = logits[output_index];
-  assign class_valid = state == S_CLASS;
-  assign class_data = best_class;
-
-  function automatic signed [7:0] read_activation(input integer address);
-    begin read_activation = source_bank ? activation1[address] : activation0[address]; end
-  endfunction
-
-  function automatic signed [63:0] round_div(
-      input signed [63:0] value, input signed [63:0] divisor);
-    reg signed [63:0] magnitude;
-    begin
-      if (value < 0) begin
-        magnitude = -value;
-        round_div = -((magnitude + divisor/2) / divisor);
-      end else round_div = (value + divisor/2) / divisor;
-    end
-  endfunction
-
-  function automatic signed [7:0] saturate8(input signed [63:0] value);
-    begin
-      if (value > 127) saturate8 = 127;
-      else if (value < -128) saturate8 = -128;
-      else saturate8 = value[7:0];
-    end
-  endfunction
-
-  function automatic [31:0] integer_sqrt(input [63:0] value);
-    integer bit_index;
-    reg [31:0] root, trial;
-    reg [63:0] trial_square;
-    begin
-      root = 0;
-      for (bit_index=31; bit_index>=0; bit_index=bit_index-1) begin
-        trial = root | (32'd1 << bit_index);
-        trial_square = trial * trial;
-        if (trial_square <= value) root = trial;
-      end
-      integer_sqrt = root;
-    end
-  endfunction
-
-  task automatic write_destination(input integer address, input signed [7:0] value);
-    begin
-      if (source_bank) activation0[address] <= value;
-      else activation1[address] <= value;
-    end
-  endtask
-
-  task automatic advance_layer;
-    begin
-      source_bank <= ~source_bank;
-      output_index <= 0; inner_index <= 0; accumulator <= 0;
-      if (layer_index == OA_LAYER_COUNT-1) begin
-        state <= S_SCORE; output_index <= 0;
-        best_score <= -32'sh80000000; best_class <= 0;
-      end else begin layer_index <= layer_index+1; state <= S_LAYER; end
-    end
-  endtask
-
-  always @(*) begin
-    source_index=0; weight_index=0; inner_limit=1;
-    oc=0; out_row=0; out_col=0; in_channel=0;
-    kernel_row=0; kernel_col=0; local_channel=0;
-    group_index=0; group_in=1; group_out=1; pool_row=0; pool_col=0;
-    if (layer_index < OA_LAYER_COUNT) begin
-      if (OA_OP[layer_index] == OP_LINEAR) begin
-        inner_limit=OA_IN_E[layer_index]; source_index=inner_index;
-        weight_index=OA_WEIGHT_OFFSET[layer_index]+output_index*inner_limit+inner_index;
-      end else if (OA_OP[layer_index] == OP_CONV ||
-                   OA_OP[layer_index] == OP_DEPTHWISE || OA_OP[layer_index] == OP_POINTWISE) begin
-        group_in=OA_IN_C[layer_index]/OA_GROUPS[layer_index];
-        group_out=OA_OUT_C[layer_index]/OA_GROUPS[layer_index];
-        inner_limit=group_in*OA_KH[layer_index]*OA_KW[layer_index];
-        oc=output_index/(OA_OUT_H[layer_index]*OA_OUT_W[layer_index]);
-        out_row=(output_index/OA_OUT_W[layer_index])%OA_OUT_H[layer_index];
-        out_col=output_index%OA_OUT_W[layer_index];
-        local_channel=inner_index/(OA_KH[layer_index]*OA_KW[layer_index]);
-        kernel_row=(inner_index/OA_KW[layer_index])%OA_KH[layer_index];
-        kernel_col=inner_index%OA_KW[layer_index];
-        group_index=oc/group_out; in_channel=group_index*group_in+local_channel;
-        source_index=in_channel*OA_IN_H[layer_index]*OA_IN_W[layer_index]+
-          (out_row*OA_SH[layer_index]+kernel_row)*OA_IN_W[layer_index]+
-          out_col*OA_SW[layer_index]+kernel_col;
-        weight_index=OA_WEIGHT_OFFSET[layer_index]+oc*inner_limit+inner_index;
-      end else if (OA_OP[layer_index] == OP_MAXPOOL || OA_OP[layer_index] == OP_AVGPOOL) begin
-        inner_limit=4; oc=output_index/(OA_OUT_H[layer_index]*OA_OUT_W[layer_index]);
-        out_row=(output_index/OA_OUT_W[layer_index])%OA_OUT_H[layer_index];
-        out_col=output_index%OA_OUT_W[layer_index];
-        pool_row=inner_index/2; pool_col=inner_index%2;
-        source_index=oc*OA_IN_H[layer_index]*OA_IN_W[layer_index]+
-          (out_row*2+pool_row)*OA_IN_W[layer_index]+out_col*2+pool_col;
-      end else if (OA_OP[layer_index] == OP_GAP) begin
-        inner_limit=OA_IN_H[layer_index]*OA_IN_W[layer_index];
-        source_index=output_index*inner_limit+inner_index;
-      end else source_index=output_index;
-    end
+// SystemVerilog-native schema-v2 DAG executor. Activations use a lifetime-
+// allocated word arena; parameters use per-tensor implicit stream counters.
+module OpenAccelNetwork(
+ input wire clk,input wire reset,input wire enable,
+ input wire param_valid,output reg param_ready,input wire [15:0] param_id,input wire signed [31:0] param_data,
+ input wire input_valid,output wire input_ready,input wire signed [7:0] input_data,
+ output wire score_valid,input wire score_ready,output wire [15:0] score_index,output wire signed [31:0] score_data,
+ output wire class_valid,input wire class_ready,output wire [15:0] class_data);
+ import OpenAccelDescriptorPkg::*;
+ localparam S_INPUT=0,S_DISPATCH=1,S_MAC=2,S_COPY=3,S_POOL=4,S_REDUCE=5,
+   S_LNSUM=6,S_LNVAR=7,S_LNOUT=8,S_SMAXMAX=9,S_SMAXSUM=10,S_SMAXOUT=11,S_SCORE=12,S_CLASS=13,
+   S_MM_CFG=14,S_MM_LOADA=15,S_MM_LOADB=16,S_MM_START=17,S_MM_OUTPUT=18;
+ localparam OP_CONV=1,OP_DEPTH=2,OP_POINT=3,OP_ID=4,OP_RELU=5,OP_RELU6=6,OP_LEAKY=7,OP_HSWISH=8,OP_GELU=9,
+   OP_MAXPOOL=10,OP_AVGPOOL=11,OP_GAP=12,OP_FLATTEN=13,OP_LINEAR=14,OP_LN=15,OP_RESHAPE=16,OP_PERMUTE=17,
+   OP_ADD=18,OP_PADD=19,OP_MATMUL=20,OP_REQUANT=21,OP_SOFTMAX=22,OP_MEAN=23,OP_LNAFFINE=24,OP_CONCAT=25;
+ reg signed [31:0] arena[0:OA_ARENA_WORDS-1];reg signed [31:0] parameters[0:OA_PARAM_ELEMENTS-1];reg [31:0] parameter_count[0:OA_PARAM_COUNT-1];
+ integer state,node_index,input_count,output_index,inner_index;reg signed [63:0] accumulator,sum_value,mean_value,variance_value;reg [31:0] denominator;reg signed [31:0] best_score;reg [15:0] best_class;
+ integer i,in0,in1,outt,in_base,in1_base,out_base,out_elements,in_elements,rank,axis,inner_limit,source_index,source2_index,parameter_index,bias_index;
+ integer oc,orow,ocol,ic,kr,kc,group_in,group_out,local_channel,batch_index,m_index,n_index,k_limit;
+ integer coord[0:3];integer scoord[0:3];integer out_rank;
+ integer mm_batch,mm_m_base,mm_n_base,mm_k_base,mm_load_count,mm_out_count;
+ integer mm_batches,mm_total_m,mm_total_n,mm_m_size,mm_n_size,mm_k_size,mm_output_index,mm_output_n;
+ reg parameters_full;reg signed [63:0] next_value,transformed,difference,next_variance;reg signed [31:0] sample,sample2;reg [63:0] exponent_sum;reg signed [31:0] row_max;
+ wire mm_cfg_valid,mm_cfg_ready,mm_a_valid,mm_a_ready,mm_b_valid,mm_b_ready,mm_start_valid,mm_start_ready,mm_c_valid;
+ wire signed [7:0] mm_a_data,mm_b_data;wire signed [31:0] mm_c_data;wire mm_c_ready;
+ function automatic signed [63:0] round_div(input signed [63:0] value,input signed [63:0] divisor);reg signed [63:0] magnitude;begin magnitude=value<0?-value:value;round_div=value<0?-((magnitude+divisor/2)/divisor):((magnitude+divisor/2)/divisor);end endfunction
+ function automatic signed [31:0] sat8(input signed [63:0] value);begin sat8=value>127?127:(value< -128?-128:value);end endfunction
+ function automatic [31:0] isqrt(input [63:0] value);integer bitn;reg [31:0] root,trial;begin root=0;for(bitn=31;bitn>=0;bitn=bitn-1)begin trial=root|(32'd1<<bitn);if(trial*trial<=value)root=trial;end isqrt=root;end endfunction
+ function automatic integer flat4(input integer tid,input integer c0,input integer c1,input integer c2,input integer c3);begin case(OA_T_RANK[tid])1:flat4=c0;2:flat4=c0*OA_T_D1[tid]+c1;3:flat4=(c0*OA_T_D1[tid]+c1)*OA_T_D2[tid]+c2;default:flat4=((c0*OA_T_D1[tid]+c1)*OA_T_D2[tid]+c2)*OA_T_D3[tid]+c3;endcase end endfunction
+ function automatic integer dim4(input integer tid,input integer selected);begin case(selected)0:dim4=OA_T_D0[tid];1:dim4=OA_T_D1[tid];2:dim4=OA_T_D2[tid];default:dim4=OA_T_D3[tid];endcase end endfunction
+ task automatic decode_flat(input integer tid,input integer index,output integer c0,output integer c1,output integer c2,output integer c3);begin c0=0;c1=0;c2=0;c3=0;case(OA_T_RANK[tid])1:c0=index;2:begin c0=index/OA_T_D1[tid];c1=index%OA_T_D1[tid];end 3:begin c0=index/(OA_T_D1[tid]*OA_T_D2[tid]);c1=(index/OA_T_D2[tid])%OA_T_D1[tid];c2=index%OA_T_D2[tid];end default:begin c0=index/(OA_T_D1[tid]*OA_T_D2[tid]*OA_T_D3[tid]);c1=(index/(OA_T_D2[tid]*OA_T_D3[tid]))%OA_T_D1[tid];c2=(index/OA_T_D3[tid])%OA_T_D2[tid];c3=index%OA_T_D3[tid];end endcase end endtask
+ task automatic finish_node;begin output_index<=0;inner_index<=0;accumulator<=0;sum_value<=0;if(node_index==OA_NODE_COUNT-1)begin state<=S_SCORE;best_score<=-32'sh80000000;best_class<=0;end else begin node_index<=node_index+1;state<=S_DISPATCH;end end endtask
+ MatMulEngine #(.ROWS(OA_ARRAY_M),.COLS(OA_ARRAY_N),.MAX_K(OA_ARRAY_MAX_K)) matrix_engine(
+  .clk(clk),.reset(reset),.cfg_valid(mm_cfg_valid),.cfg_ready(mm_cfg_ready),
+  .cfg_m(mm_m_size[3:0]),.cfg_n(mm_n_size[3:0]),.cfg_k(mm_k_size[6:0]),
+  .a_valid(mm_a_valid),.a_ready(mm_a_ready),.a_data(mm_a_data),
+  .b_valid(mm_b_valid),.b_ready(mm_b_ready),.b_data(mm_b_data),
+  .start_valid(mm_start_valid),.start_ready(mm_start_ready),
+  .c_valid(mm_c_valid),.c_ready(mm_c_ready),.c_data(mm_c_data));
+ assign mm_cfg_valid=state==S_MM_CFG;
+ assign mm_a_valid=state==S_MM_LOADA;
+ assign mm_b_valid=state==S_MM_LOADB;
+ assign mm_start_valid=state==S_MM_START;
+ assign mm_c_ready=state==S_MM_OUTPUT;
+ assign mm_a_data=OA_OP[node_index]==OP_LINEAR?$signed(arena[in_base+((mm_batch*mm_total_m)+mm_m_base+mm_load_count/mm_k_size)*k_limit+mm_k_base+mm_load_count%mm_k_size][7:0]):(OA_T_RANK[in0]==3?(OA_TRANSPOSE_A[node_index]?$signed(arena[in_base+mm_batch*OA_T_D1[in0]*OA_T_D2[in0]+(mm_k_base+mm_load_count%mm_k_size)*OA_T_D2[in0]+mm_m_base+mm_load_count/mm_k_size][7:0]):$signed(arena[in_base+mm_batch*OA_T_D1[in0]*OA_T_D2[in0]+(mm_m_base+mm_load_count/mm_k_size)*OA_T_D2[in0]+mm_k_base+mm_load_count%mm_k_size][7:0])):(OA_TRANSPOSE_A[node_index]?$signed(arena[in_base+(mm_k_base+mm_load_count%mm_k_size)*OA_T_D1[in0]+mm_m_base+mm_load_count/mm_k_size][7:0]):$signed(arena[in_base+(mm_m_base+mm_load_count/mm_k_size)*OA_T_D1[in0]+mm_k_base+mm_load_count%mm_k_size][7:0])));
+ assign mm_b_data=OA_OP[node_index]==OP_LINEAR?
+  $signed(parameters[OA_WEIGHT[node_index]+(mm_n_base+mm_load_count%mm_n_size)*k_limit+mm_k_base+mm_load_count/mm_n_size][7:0]):
+  (OA_T_RANK[in1]==3?(OA_TRANSPOSE_B[node_index]?$signed(arena[in1_base+mm_batch*OA_T_D1[in1]*OA_T_D2[in1]+(mm_n_base+mm_load_count%mm_n_size)*OA_T_D2[in1]+mm_k_base+mm_load_count/mm_n_size][7:0]):$signed(arena[in1_base+mm_batch*OA_T_D1[in1]*OA_T_D2[in1]+(mm_k_base+mm_load_count/mm_n_size)*OA_T_D2[in1]+mm_n_base+mm_load_count%mm_n_size][7:0])):(OA_TRANSPOSE_B[node_index]?$signed(arena[in1_base+(mm_n_base+mm_load_count%mm_n_size)*OA_T_D1[in1]+mm_k_base+mm_load_count/mm_n_size][7:0]):$signed(arena[in1_base+(mm_k_base+mm_load_count/mm_n_size)*OA_T_D1[in1]+mm_n_base+mm_load_count%mm_n_size][7:0])));
+ always @(*)begin
+  parameters_full=1;for(i=0;i<OA_PARAM_COUNT;i=i+1)if(parameter_count[i]!=OA_P_COUNT[i])parameters_full=0;
+  param_ready=0;if(state==S_INPUT&&input_count==0&&param_id<OA_PARAM_COUNT&&parameter_count[param_id]<OA_P_COUNT[param_id])param_ready=1;
+  in0=0;in1=0;outt=0;in_base=0;in1_base=0;out_base=0;out_elements=1;in_elements=1;inner_limit=1;source_index=0;source2_index=0;parameter_index=0;bias_index=0;
+  oc=0;orow=0;ocol=0;ic=0;kr=0;kc=0;group_in=1;group_out=1;local_channel=0;batch_index=0;m_index=0;n_index=0;k_limit=1;axis=0;out_rank=1;
+  mm_batches=1;mm_total_m=1;mm_total_n=1;mm_m_size=1;mm_n_size=1;mm_k_size=1;mm_output_index=0;mm_output_n=0;
+  for(i=0;i<4;i=i+1)begin coord[i]=0;scoord[i]=0;end
+  if(node_index<OA_NODE_COUNT)begin
+   in0=OA_IN0[node_index];in1=OA_IN1[node_index];outt=OA_OUT[node_index];in_base=OA_T_OFF[in0];if(in1>=0)in1_base=OA_T_OFF[in1];out_base=OA_T_OFF[outt];out_elements=OA_T_E[outt];in_elements=OA_T_E[in0];out_rank=OA_T_RANK[outt];
+   if(OA_OP[node_index]==OP_LINEAR)begin
+    k_limit=OA_T_D0[in0];if(OA_T_RANK[in0]>1)k_limit=OA_T_RANK[in0]==2?OA_T_D1[in0]:(OA_T_RANK[in0]==3?OA_T_D2[in0]:OA_T_D3[in0]);inner_limit=k_limit;source_index=in_base+(output_index/OA_OUT_FEATURES[node_index])*k_limit+inner_index;parameter_index=OA_WEIGHT[node_index]+(output_index%OA_OUT_FEATURES[node_index])*k_limit+inner_index;bias_index=OA_BIAS[node_index]+output_index%OA_OUT_FEATURES[node_index];
+   end else if(OA_OP[node_index]==OP_CONV||OA_OP[node_index]==OP_DEPTH||OA_OP[node_index]==OP_POINT)begin
+    group_in=OA_T_D0[in0]/OA_GROUPS[node_index];group_out=OA_T_D0[outt]/OA_GROUPS[node_index];inner_limit=group_in*OA_KH[node_index]*OA_KW[node_index];oc=output_index/(OA_T_D1[outt]*OA_T_D2[outt]);orow=(output_index/OA_T_D2[outt])%OA_T_D1[outt];ocol=output_index%OA_T_D2[outt];local_channel=inner_index/(OA_KH[node_index]*OA_KW[node_index]);kr=(inner_index/OA_KW[node_index])%OA_KH[node_index];kc=inner_index%OA_KW[node_index];ic=(oc/group_out)*group_in+local_channel;source_index=in_base+ic*OA_T_D1[in0]*OA_T_D2[in0]+(orow*OA_SH[node_index]+kr)*OA_T_D2[in0]+ocol*OA_SW[node_index]+kc;parameter_index=OA_WEIGHT[node_index]+oc*inner_limit+inner_index;bias_index=OA_BIAS[node_index]+oc;
+   end else if(OA_OP[node_index]==OP_MATMUL)begin
+    if(OA_T_RANK[outt]==3)begin batch_index=output_index/(OA_T_D1[outt]*OA_T_D2[outt]);m_index=(output_index/OA_T_D2[outt])%OA_T_D1[outt];n_index=output_index%OA_T_D2[outt];k_limit=OA_TRANSPOSE_A[node_index]?OA_T_D1[in0]:OA_T_D2[in0];source_index=in_base+batch_index*OA_T_D1[in0]*OA_T_D2[in0]+(OA_TRANSPOSE_A[node_index]?inner_index*OA_T_D2[in0]+m_index:m_index*OA_T_D2[in0]+inner_index);source2_index=in1_base+batch_index*OA_T_D1[in1]*OA_T_D2[in1]+(OA_TRANSPOSE_B[node_index]?n_index*OA_T_D2[in1]+inner_index:inner_index*OA_T_D2[in1]+n_index);end else begin m_index=output_index/OA_T_D1[outt];n_index=output_index%OA_T_D1[outt];k_limit=OA_TRANSPOSE_A[node_index]?OA_T_D0[in0]:OA_T_D1[in0];source_index=in_base+(OA_TRANSPOSE_A[node_index]?inner_index*OA_T_D1[in0]+m_index:m_index*OA_T_D1[in0]+inner_index);source2_index=in1_base+(OA_TRANSPOSE_B[node_index]?n_index*OA_T_D1[in1]+inner_index:inner_index*OA_T_D1[in1]+n_index);end inner_limit=k_limit;
+   end else if(OA_OP[node_index]==OP_MAXPOOL||OA_OP[node_index]==OP_AVGPOOL)begin inner_limit=4;oc=output_index/(OA_T_D1[outt]*OA_T_D2[outt]);orow=(output_index/OA_T_D2[outt])%OA_T_D1[outt];ocol=output_index%OA_T_D2[outt];source_index=in_base+oc*OA_T_D1[in0]*OA_T_D2[in0]+(orow*2+inner_index/2)*OA_T_D2[in0]+ocol*2+inner_index%2;
+   end else if(OA_OP[node_index]==OP_GAP)begin inner_limit=OA_T_D1[in0]*OA_T_D2[in0];source_index=in_base+output_index*inner_limit+inner_index;
+   end else if(OA_OP[node_index]==OP_MEAN)begin axis=OA_AXIS[node_index];inner_limit=axis==0?OA_T_D0[in0]:(axis==1?OA_T_D1[in0]:(axis==2?OA_T_D2[in0]:OA_T_D3[in0]));decode_flat(outt,output_index,coord[0],coord[1],coord[2],coord[3]);for(i=0;i<4;i=i+1)scoord[i]=i<axis?coord[i]:(i==axis?inner_index:coord[i-1]);source_index=in_base+flat4(in0,scoord[0],scoord[1],scoord[2],scoord[3]);
+   end else begin source_index=in_base+output_index;if(in1>=0)source2_index=in1_base+output_index;if(OA_OP[node_index]==OP_LN||OA_OP[node_index]==OP_LNAFFINE||OA_OP[node_index]==OP_SOFTMAX)inner_limit=OA_T_RANK[in0]==1?OA_T_D0[in0]:(OA_T_RANK[in0]==2?OA_T_D1[in0]:(OA_T_RANK[in0]==3?OA_T_D2[in0]:OA_T_D3[in0]));
+    if(OA_OP[node_index]==OP_PERMUTE)begin decode_flat(outt,output_index,coord[0],coord[1],coord[2],coord[3]);scoord[OA_PERM0[node_index]]=coord[0];scoord[OA_PERM1[node_index]]=coord[1];if(out_rank>2)scoord[OA_PERM2[node_index]]=coord[2];if(out_rank>3)scoord[OA_PERM3[node_index]]=coord[3];source_index=in_base+flat4(in0,scoord[0],scoord[1],scoord[2],scoord[3]);end
+    else if(OA_OP[node_index]==OP_CONCAT)begin axis=OA_AXIS[node_index];decode_flat(outt,output_index,coord[0],coord[1],coord[2],coord[3]);for(i=0;i<4;i=i+1)scoord[i]=coord[i];if(coord[axis]<dim4(in0,axis))source_index=in_base+flat4(in0,scoord[0],scoord[1],scoord[2],scoord[3]);else begin scoord[axis]=coord[axis]-dim4(in0,axis);source_index=in1_base+flat4(in1,scoord[0],scoord[1],scoord[2],scoord[3]);end end
+   end
+   if(OA_OP[node_index]==OP_LINEAR)begin mm_total_m=in_elements/k_limit;mm_total_n=OA_OUT_FEATURES[node_index];end
+   else if(OA_OP[node_index]==OP_MATMUL)begin mm_batches=OA_T_RANK[outt]==3?OA_T_D0[outt]:1;mm_total_m=OA_T_RANK[outt]==3?OA_T_D1[outt]:OA_T_D0[outt];mm_total_n=OA_T_RANK[outt]==3?OA_T_D2[outt]:OA_T_D1[outt];end
+   mm_m_size=(mm_total_m-mm_m_base)<OA_ARRAY_M?(mm_total_m-mm_m_base):OA_ARRAY_M;
+   mm_n_size=(mm_total_n-mm_n_base)<OA_ARRAY_N?(mm_total_n-mm_n_base):OA_ARRAY_N;
+   mm_k_size=(k_limit-mm_k_base)<OA_ARRAY_MAX_K?(k_limit-mm_k_base):OA_ARRAY_MAX_K;
+   mm_output_n=mm_n_base+mm_out_count%mm_n_size;
+   mm_output_index=(mm_batch*mm_total_m+mm_m_base+mm_out_count/mm_n_size)*mm_total_n+mm_output_n;
   end
-
-  reg signed [63:0] next_acc, transformed, difference, square, next_variance;
-  reg signed [7:0] sample, result8;
-  reg [31:0] root_value;
-  always @(posedge clk) begin
-    if (reset) begin
-      state<=S_INPUT; kernel_count<=0; weight_count<=0; bias_count<=0;
-      shift_count<=0; input_count<=0; layer_index<=0; output_index<=0;
-      inner_index<=0; source_bank<=0; accumulator<=0; sum_value<=0;
-      mean_value<=0; variance_value<=0; denominator<=1;
-      best_score<=-32'sh80000000; best_class<=0;
-    end else begin
-      case (state)
-        S_INPUT: begin
-          if (param_valid && param_ready) begin
-            case (param_kind)
-              0: begin kernels[kernel_count]<=param_data[7:0]; kernel_count<=kernel_count+1; end
-              1: begin weights[weight_count]<=param_data[7:0]; weight_count<=weight_count+1; end
-              2: begin biases[bias_count]<=param_data; bias_count<=bias_count+1; end
-              3: begin shifts[shift_count]<=param_data[5:0]; shift_count<=shift_count+1; end
-            endcase
-          end else if (input_valid && input_ready) begin
-            activation0[input_count]<=input_data;
-            if (input_count == OA_INPUT_COUNT-1) begin
-              input_count<=0; layer_index<=0; output_index<=0; inner_index<=0;
-              source_bank<=0; state<=S_LAYER;
-            end else input_count<=input_count+1;
-          end
-        end
-        S_LAYER: begin
-          output_index<=0; inner_index<=0; accumulator<=0;
-          sum_value<=0; variance_value<=0;
-          case (OA_OP[layer_index])
-            OP_CONV,OP_DEPTHWISE,OP_POINTWISE,OP_LINEAR: begin
-              accumulator<=biases[OA_BIAS_OFFSET[layer_index]]; state<=S_MAC;
-            end
-            OP_MAXPOOL,OP_AVGPOOL: state<=S_POOL;
-            OP_GAP: state<=S_GAP;
-            OP_LAYERNORM: state<=S_LN_SUM;
-            default: state<=S_COPY;
-          endcase
-        end
-        S_MAC: begin
-          sample=read_activation(source_index);
-          if (OA_WEIGHT_KIND[layer_index] == 0)
-            next_acc=accumulator+sample*kernels[weight_index];
-          else next_acc=accumulator+sample*weights[weight_index];
-          if (inner_index == inner_limit-1) begin
-            if (OA_SHIFT_OFFSET[layer_index] >= 0)
-              transformed=shifts[OA_SHIFT_OFFSET[layer_index]] == 63 ? 0 :
-                round_div(next_acc,64'sd1 <<< shifts[OA_SHIFT_OFFSET[layer_index]]);
-            else transformed=next_acc;
-            if (layer_index == OA_LAYER_COUNT-1) logits[output_index]<=transformed[31:0];
-            else begin result8=saturate8(transformed); write_destination(output_index,result8); end
-            inner_index<=0;
-            if (output_index == OA_OUT_E[layer_index]-1) advance_layer();
-            else begin
-              output_index<=output_index+1;
-              if (OA_OP[layer_index] == OP_LINEAR)
-                accumulator<=biases[OA_BIAS_OFFSET[layer_index]+output_index+1];
-              else
-                accumulator<=biases[OA_BIAS_OFFSET[layer_index]+
-                  ((output_index+1)/(OA_OUT_H[layer_index]*OA_OUT_W[layer_index]))];
-            end
-          end else begin accumulator<=next_acc; inner_index<=inner_index+1; end
-        end
-        S_COPY: begin
-          sample=read_activation(output_index);
-          case (OA_OP[layer_index])
-            OP_RELU: result8=sample<0 ? 0 : sample;
-            OP_RELU6: result8=sample<0 ? 0 :
-                (sample>OA_PARAMETER[layer_index] ? OA_PARAMETER[layer_index] : sample);
-            OP_LEAKY: result8=sample<0 ? saturate8(round_div(sample*OA_PARAMETER[layer_index],128)) : sample;
-            OP_HARDSWISH: begin
-              if (sample<=-48) result8=0;
-              else if (sample>=48) result8=sample;
-              else result8=saturate8(round_div(sample*(sample+48),96));
-            end
-            OP_GELU: result8=OA_GELU[$unsigned(sample)+128];
-            default: result8=sample;
-          endcase
-          write_destination(output_index,result8);
-          if (output_index == OA_OUT_E[layer_index]-1) advance_layer();
-          else output_index<=output_index+1;
-        end
-        S_POOL: begin
-          sample=read_activation(source_index);
-          if (OA_OP[layer_index] == OP_MAXPOOL)
-            next_acc=(inner_index==0 || sample>accumulator) ? sample : accumulator;
-          else next_acc=accumulator+sample;
-          if (inner_index == 3) begin
-            transformed=OA_OP[layer_index]==OP_AVGPOOL ? round_div(next_acc,4) : next_acc;
-            result8=saturate8(transformed); write_destination(output_index,result8);
-            inner_index<=0; accumulator<=0;
-            if (output_index == OA_OUT_E[layer_index]-1) advance_layer();
-            else output_index<=output_index+1;
-          end else begin accumulator<=next_acc; inner_index<=inner_index+1; end
-        end
-        S_GAP: begin
-          next_acc=accumulator+read_activation(source_index);
-          if (inner_index == inner_limit-1) begin
-            result8=saturate8(round_div(next_acc,inner_limit));
-            write_destination(output_index,result8); inner_index<=0; accumulator<=0;
-            if (output_index == OA_OUT_E[layer_index]-1) advance_layer();
-            else output_index<=output_index+1;
-          end else begin accumulator<=next_acc; inner_index<=inner_index+1; end
-        end
-        S_LN_SUM: begin
-          next_acc=sum_value+read_activation(inner_index);
-          if (inner_index == OA_IN_E[layer_index]-1) begin
-            mean_value<=next_acc/OA_IN_E[layer_index]; inner_index<=0;
-            variance_value<=0; state<=S_LN_VAR;
-          end else begin sum_value<=next_acc; inner_index<=inner_index+1; end
-        end
-        S_LN_VAR: begin
-          difference=read_activation(inner_index)-mean_value;
-          square=difference*difference; next_variance=variance_value+square;
-          if (inner_index == OA_IN_E[layer_index]-1) begin
-            root_value=integer_sqrt(next_variance/OA_IN_E[layer_index]);
-            denominator<=root_value==0 ? 1 : root_value;
-            inner_index<=0; output_index<=0; state<=S_LN_OUT;
-          end else begin variance_value<=next_variance; inner_index<=inner_index+1; end
-        end
-        S_LN_OUT: begin
-          difference=read_activation(output_index)-mean_value;
-          transformed=difference*OA_PARAMETER[layer_index]/$signed({1'b0,denominator});
-          result8=saturate8(transformed); write_destination(output_index,result8);
-          if (output_index == OA_OUT_E[layer_index]-1) advance_layer();
-          else output_index<=output_index+1;
-        end
-        S_SCORE: if (score_ready) begin
-          if (logits[output_index]>best_score) begin
-            best_score<=logits[output_index]; best_class<=output_index[15:0];
-          end
-          if (output_index == OA_SCORE_COUNT-1) begin
-            if (logits[output_index]>best_score) best_class<=output_index[15:0];
-            state<=S_CLASS;
-          end else output_index<=output_index+1;
-        end
-        S_CLASS: if (class_ready) begin state<=S_INPUT; input_count<=0; end
-        default: state<=S_INPUT;
-      endcase
-    end
-  end
+ end
+ assign input_ready=state==S_INPUT&&parameters_full&&enable&&!param_valid;assign score_valid=state==S_SCORE;assign score_index=output_index[15:0];assign score_data=arena[OA_T_OFF[OA_OUTPUT_TENSOR]+output_index];assign class_valid=state==S_CLASS;assign class_data=best_class;
+ always @(posedge clk)begin
+  if(reset)begin state<=S_INPUT;node_index<=0;input_count<=0;output_index<=0;inner_index<=0;accumulator<=0;sum_value<=0;mean_value<=0;variance_value<=0;denominator<=1;best_score<=-32'sh80000000;best_class<=0;mm_batch<=0;mm_m_base<=0;mm_n_base<=0;mm_k_base<=0;mm_load_count<=0;mm_out_count<=0;for(i=0;i<OA_PARAM_COUNT;i=i+1)parameter_count[i]<=0;
+  end else case(state)
+   S_INPUT:begin
+    if(param_valid&&param_ready)begin if(OA_P_WIDTH[param_id]==1)parameters[OA_P_BASE[param_id]+parameter_count[param_id]]<=OA_P_SIGNED[param_id]?$signed(param_data[7:0]):$signed({24'd0,param_data[7:0]});else parameters[OA_P_BASE[param_id]+parameter_count[param_id]]<=param_data;parameter_count[param_id]<=parameter_count[param_id]+1;end
+    else if(input_valid&&input_ready)begin arena[OA_T_OFF[0]+input_count]<=$signed(input_data);if(input_count==OA_INPUT_COUNT-1)begin input_count<=0;node_index<=0;state<=S_DISPATCH;end else input_count<=input_count+1;end
+   end
+   S_DISPATCH:begin output_index<=0;inner_index<=0;accumulator<=0;sum_value<=0;variance_value<=0;mm_batch<=0;mm_m_base<=0;mm_n_base<=0;mm_k_base<=0;mm_load_count<=0;mm_out_count<=0;case(OA_OP[node_index])OP_LINEAR,OP_MATMUL:state<=S_MM_CFG;OP_CONV,OP_DEPTH,OP_POINT:state<=S_MAC;OP_MAXPOOL,OP_AVGPOOL:state<=S_POOL;OP_GAP,OP_MEAN:state<=S_REDUCE;OP_LN,OP_LNAFFINE:state<=S_LNSUM;OP_SOFTMAX:state<=S_SMAXMAX;default:state<=S_COPY;endcase end
+   S_MAC:begin sample=arena[source_index];sample2=OA_OP[node_index]==OP_MATMUL?arena[source2_index]:parameters[parameter_index];next_value=(inner_index==0?(OA_OP[node_index]==OP_MATMUL?0:parameters[bias_index]):accumulator)+sample*sample2;if(inner_index==inner_limit-1)begin transformed=next_value;if(OA_RQ_SHIFT[node_index]>=0)transformed=round_div(transformed,64'sd1<<<parameters[OA_RQ_SHIFT[node_index]]);else if(OA_RQ_MULT[node_index]>0)transformed=round_div(transformed*OA_RQ_MULT[node_index],64'sd1<<<OA_RQ_RIGHT[node_index]);else if(OA_RQ_DIV[node_index]>0)transformed=round_div(transformed,OA_RQ_DIV[node_index]);arena[out_base+output_index]<=OA_T_I32[outt]?transformed[31:0]:sat8(transformed);inner_index<=0;accumulator<=0;if(output_index==out_elements-1)finish_node();else output_index<=output_index+1;end else begin accumulator<=next_value;inner_index<=inner_index+1;end end
+   S_COPY:begin sample=arena[source_index];sample2=arena[source2_index];transformed=sample;case(OA_OP[node_index])OP_RELU:transformed=sample<0?0:sample;OP_RELU6:transformed=sample<0?0:(sample>OA_PARAMETER[node_index]?OA_PARAMETER[node_index]:sample);OP_LEAKY:transformed=sample<0?round_div(sample*OA_PARAMETER[node_index],128):sample;OP_HSWISH:transformed=sample<=-48?0:(sample>=48?sample:round_div(sample*(sample+48),96));OP_GELU:transformed=OA_GELU[$unsigned(sample[7:0])+128];OP_ADD:transformed=sample+sample2;OP_PADD:transformed=sample+parameters[OA_VALUE[node_index]+output_index];OP_REQUANT:begin if(OA_RQ_MULT[node_index]>0)transformed=round_div(sample*OA_RQ_MULT[node_index],64'sd1<<<OA_RQ_RIGHT[node_index]);else if(OA_RQ_DIV[node_index]>0)transformed=round_div(sample,OA_RQ_DIV[node_index]);end default:transformed=sample;endcase arena[out_base+output_index]<=OA_T_I32[outt]?transformed[31:0]:sat8(transformed);if(output_index==out_elements-1)finish_node();else output_index<=output_index+1;end
+   S_POOL:begin sample=arena[source_index];next_value=OA_OP[node_index]==OP_MAXPOOL?((inner_index==0||sample>accumulator)?sample:accumulator):accumulator+sample;if(inner_index==3)begin arena[out_base+output_index]<=sat8(OA_OP[node_index]==OP_AVGPOOL?round_div(next_value,4):next_value);inner_index<=0;accumulator<=0;if(output_index==out_elements-1)finish_node();else output_index<=output_index+1;end else begin accumulator<=next_value;inner_index<=inner_index+1;end end
+   S_REDUCE:begin next_value=accumulator+arena[source_index];if(inner_index==inner_limit-1)begin arena[out_base+output_index]<=sat8(round_div(next_value,inner_limit));inner_index<=0;accumulator<=0;if(output_index==out_elements-1)finish_node();else output_index<=output_index+1;end else begin accumulator<=next_value;inner_index<=inner_index+1;end end
+   S_LNSUM:begin next_value=sum_value+arena[in_base+(output_index/inner_limit)*inner_limit+inner_index];if(inner_index==inner_limit-1)begin mean_value<=next_value/inner_limit;sum_value<=0;inner_index<=0;variance_value<=0;state<=S_LNVAR;end else begin sum_value<=next_value;inner_index<=inner_index+1;end end
+   S_LNVAR:begin difference=arena[in_base+(output_index/inner_limit)*inner_limit+inner_index]-mean_value;next_variance=variance_value+difference*difference;if(inner_index==inner_limit-1)begin denominator<=isqrt(next_variance/inner_limit)==0?1:isqrt(next_variance/inner_limit);inner_index<=0;state<=S_LNOUT;end else begin variance_value<=next_variance;inner_index<=inner_index+1;end end
+   S_LNOUT:begin difference=arena[in_base+output_index]-mean_value;transformed=difference*16/$signed({1'b0,denominator});if(OA_OP[node_index]==OP_LNAFFINE)transformed=round_div(transformed*parameters[OA_GAMMA[node_index]+output_index%inner_limit],64)+parameters[OA_BETA[node_index]+output_index%inner_limit];arena[out_base+output_index]<=sat8(transformed);if(output_index==out_elements-1)finish_node();else if(output_index%inner_limit==inner_limit-1)begin output_index<=output_index+1;inner_index<=0;sum_value<=0;state<=S_LNSUM;end else output_index<=output_index+1;end
+   S_SMAXMAX:begin sample=arena[in_base+(output_index/inner_limit)*inner_limit+inner_index];if(inner_index==0||sample>row_max)row_max<=sample;if(inner_index==inner_limit-1)begin if(inner_index==0||sample>row_max)row_max<=sample;inner_index<=0;exponent_sum<=0;state<=S_SMAXSUM;end else inner_index<=inner_index+1;end
+   S_SMAXSUM:begin sample=arena[in_base+(output_index/inner_limit)*inner_limit+inner_index];exponent_sum<=exponent_sum+OA_SOFTMAX[(row_max-sample)>255?255:(row_max-sample)];if(inner_index==inner_limit-1)begin exponent_sum<=exponent_sum+OA_SOFTMAX[(row_max-sample)>255?255:(row_max-sample)];inner_index<=0;state<=S_SMAXOUT;end else inner_index<=inner_index+1;end
+   S_SMAXOUT:begin sample=arena[in_base+output_index];arena[out_base+output_index]<=((OA_SOFTMAX[(row_max-sample)>255?255:(row_max-sample)]*128+exponent_sum/2)/exponent_sum)>127?127:((OA_SOFTMAX[(row_max-sample)>255?255:(row_max-sample)]*128+exponent_sum/2)/exponent_sum);if(output_index==out_elements-1)finish_node();else if(output_index%inner_limit==inner_limit-1)begin output_index<=output_index+1;inner_index<=0;state<=S_SMAXMAX;end else output_index<=output_index+1;end
+   S_MM_CFG:if(mm_cfg_ready)begin mm_load_count<=0;state<=S_MM_LOADA;end
+   S_MM_LOADA:if(mm_a_ready)begin if(mm_load_count==mm_m_size*mm_k_size-1)begin mm_load_count<=0;state<=S_MM_LOADB;end else mm_load_count<=mm_load_count+1;end
+   S_MM_LOADB:if(mm_b_ready)begin if(mm_load_count==mm_k_size*mm_n_size-1)begin mm_load_count<=0;state<=S_MM_START;end else mm_load_count<=mm_load_count+1;end
+   S_MM_START:if(mm_start_ready)begin mm_out_count<=0;state<=S_MM_OUTPUT;end
+   S_MM_OUTPUT:if(mm_c_valid)begin
+    next_value=mm_c_data+(mm_k_base==0?(OA_OP[node_index]==OP_LINEAR?parameters[OA_BIAS[node_index]+mm_output_n]:0):arena[out_base+mm_output_index]);
+    transformed=next_value;
+    if(mm_k_base+mm_k_size==k_limit)begin
+     if(OA_RQ_SHIFT[node_index]>=0)transformed=round_div(transformed,64'sd1<<<parameters[OA_RQ_SHIFT[node_index]]);
+     else if(OA_RQ_MULT[node_index]>0)transformed=round_div(transformed*OA_RQ_MULT[node_index],64'sd1<<<OA_RQ_RIGHT[node_index]);
+     else if(OA_RQ_DIV[node_index]>0)transformed=round_div(transformed,OA_RQ_DIV[node_index]);
+     arena[out_base+mm_output_index]<=OA_T_I32[outt]?transformed[31:0]:sat8(transformed);
+    end else arena[out_base+mm_output_index]<=next_value[31:0];
+    if(mm_out_count==mm_m_size*mm_n_size-1)begin
+     mm_out_count<=0;
+     if(mm_k_base+mm_k_size<k_limit)begin mm_k_base<=mm_k_base+mm_k_size;state<=S_MM_CFG;end
+     else if(mm_n_base+mm_n_size<mm_total_n)begin mm_k_base<=0;mm_n_base<=mm_n_base+mm_n_size;state<=S_MM_CFG;end
+     else if(mm_m_base+mm_m_size<mm_total_m)begin mm_k_base<=0;mm_n_base<=0;mm_m_base<=mm_m_base+mm_m_size;state<=S_MM_CFG;end
+     else if(mm_batch+1<mm_batches)begin mm_k_base<=0;mm_n_base<=0;mm_m_base<=0;mm_batch<=mm_batch+1;state<=S_MM_CFG;end
+     else finish_node();
+    end else mm_out_count<=mm_out_count+1;
+   end
+   S_SCORE:if(score_ready)begin sample=arena[OA_T_OFF[OA_OUTPUT_TENSOR]+output_index];if(sample>best_score)begin best_score<=sample;best_class<=output_index[15:0];end if(output_index==OA_SCORE_COUNT-1)begin if(sample>best_score)best_class<=output_index[15:0];state<=S_CLASS;end else output_index<=output_index+1;end
+   S_CLASS:if(class_ready)begin state<=S_INPUT;input_count<=0;end
+   default:state<=S_INPUT;
+  endcase
+ end
 endmodule

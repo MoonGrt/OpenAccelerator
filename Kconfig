@@ -33,6 +33,22 @@ config TPU_MAX_K
   default 32
 endmenu
 
+menu "Network Matrix Engine"
+depends on CNN
+config NETWORK_ARRAY_M
+  int "Systolic-array rows"
+  range 1 8
+  default 4
+config NETWORK_ARRAY_N
+  int "Systolic-array columns"
+  range 1 8
+  default 4
+config NETWORK_ARRAY_MAX_K
+  int "Maximum reduction block"
+  range 1 64
+  default 32
+endmenu
+
 choice
   prompt "HDL backend"
   default VERILOG

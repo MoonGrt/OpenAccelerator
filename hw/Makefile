@@ -13,6 +13,10 @@ TPU_GRID_M ?= $(if $(CONFIG_TPU_GRID_M),$(CONFIG_TPU_GRID_M),2)
 TPU_GRID_N ?= $(if $(CONFIG_TPU_GRID_N),$(CONFIG_TPU_GRID_N),2)
 TPU_MAX_K ?= $(if $(CONFIG_TPU_MAX_K),$(CONFIG_TPU_MAX_K),32)
 TPU_PARAMS := TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K)
+NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
+NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
+NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
+NETWORK_ARRAY_PARAMS := NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)
 
 ifeq ($(BACKEND),auto)
   ifeq ($(CONFIG_CHISEL),y)
@@ -55,6 +59,9 @@ run:
 operator-test:
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=operators TOOL=$(TOOL) WAVE=n verilate
 
+matmul-test:
+	$(MAKE) -C $(HDL_BACKEND) DESIGN=matmul-engine TOOL=$(TOOL) WAVE=n $(NETWORK_ARRAY_PARAMS) verilate
+
 wave:
 	$(eval WAVE_TOP := $(if $(filter tpu,$(ACCEL_DESIGN)),TPU,LeNet5))
 	@test -s build/wave/$(HDL_BACKEND)/$(WAVE_TOP).vcd || { \
@@ -73,4 +80,4 @@ clean-all: clean
 	$(MAKE) -C chisel clean-all
 	$(MAKE) -C spinal clean-all
 
-.PHONY: rtl verilate run operator-test wave clean clean-all
+.PHONY: rtl verilate run operator-test matmul-test wave clean clean-all
