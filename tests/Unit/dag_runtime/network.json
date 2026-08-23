@@ -1,0 +1,53 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 2, 3],
+    "tensor": "input"
+  },
+  "name": "DagRuntimeFixture",
+  "nodes": [
+    {
+      "attrs": {}, "inputs": ["input"], "name": "flatten", "op": "flatten",
+      "output": "flat", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [6], "parameters": {}
+    },
+    {
+      "attrs": {}, "inputs": ["flat"], "name": "parameter_add", "op": "parameter_add",
+      "output": "biased", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [6], "parameters": {"value": 0}
+    },
+    {
+      "attrs": {"shape": [3, 2]}, "inputs": ["biased"], "name": "reshape_a", "op": "reshape",
+      "output": "a", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [3, 2], "parameters": {}
+    },
+    {
+      "attrs": {"axis": 0}, "inputs": ["a", "a"], "name": "concat", "op": "concat",
+      "output": "joined", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [6, 2], "parameters": {}
+    },
+    {
+      "attrs": {"shape": [6, 1]}, "inputs": ["biased"], "name": "reshape_b", "op": "reshape",
+      "output": "b", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [6, 1], "parameters": {}
+    },
+    {
+      "attrs": {"transpose_a": true, "transpose_b": false},
+      "inputs": ["joined", "b"], "name": "matmul_transpose", "op": "matmul",
+      "output": "matrix", "output_dtype": "int32", "output_shape": [2, 1], "parameters": {}
+    },
+    {
+      "attrs": {"shape": [2]}, "inputs": ["matrix"], "name": "reshape_logits", "op": "reshape",
+      "output": "logits", "output_dtype": "int32", "output_shape": [2], "parameters": {}
+    }
+  ],
+  "output": {"classes": 2, "dtype": "int32", "emit_argmax": true, "shape": [2], "tensor": "logits"},
+  "parameter_tensors": [
+    {"count": 6, "dtype": "int8", "id": 0, "name": "zero", "shape": [6]}
+  ],
+  "parameters": {"file": "params/parameters.bin", "manifest": "params/manifest.json"},
+  "schema_version": 2
+}

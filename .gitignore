@@ -8,6 +8,7 @@ target
 /hw/build/
 /sw/build/
 /tests/*/build/
+/tests/Unit/*/build/
 /tests/build/
 /tools/fixdep/build/
 /.bsp/

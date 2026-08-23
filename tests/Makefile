@@ -1,5 +1,5 @@
 MODEL ?= LeNet5
-MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN
+MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN TinyTransformer
 
 .DEFAULT_GOAL := run
 
@@ -11,11 +11,10 @@ networks:
 
 clean:
 	@for model in $(MODELS); do $(MAKE) -C $$model clean || exit $$?; done
-	$(MAKE) -C unit clean
-	rm -rf framework/__pycache__
+	$(MAKE) -C Unit clean
 
 clean-all:
 	@for model in $(MODELS); do $(MAKE) -C $$model clean-all || exit $$?; done
-	$(MAKE) -C unit clean-all
+	$(MAKE) -C Unit clean-all
 
 .PHONY: run networks clean clean-all
