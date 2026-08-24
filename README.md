@@ -15,11 +15,12 @@ another backend's generated RTL.
 - Three independent HDL backends with matching source layouts.
 - A configuration-driven host runtime: network JSON to native backend RTL,
   Verilator static library, stable C API, and one `openaccel-launch` program.
-- Four configuration-driven MNIST regressions, including modern LeNet-5:
+- Five configuration-driven MNIST regressions, including modern LeNet-5 and a
+  one-layer, two-head TinyTransformer:
   `Conv6 -> Pool -> Conv16 -> Pool -> FC120 -> FC84 -> FC10`.
 - Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
   floating-point model.
-- All four committed models meet their accuracy gates on the complete
+- All five committed models meet their accuracy gates on the complete
   10,000-image MNIST test set.
 - Shared Verilator regression comparing every int32 logit and final class
   against a bit-exact C++ golden model.
@@ -46,7 +47,7 @@ flowchart LR
     C --> LIB
     S --> LIB
     LIB --> RUN["sw/launch.cpp<br/>batch inference"]
-    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["four network regressions"]
+    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["five network regressions"]
     RUN --> TEST
 ```
 
@@ -68,17 +69,21 @@ OpenAccel/
 ├── sw/
 │   ├── include/openaccel/      # stable public C runtime API
 │   ├── runtime/                # validation, generation and Verilator wrapper
+│   ├── framework/              # FX export, quantization, golden model and regression
 │   └── launch.cpp              # generic command-line entry point
 ├── tests/
 │   ├── data/MNIST/             # shared repository MNIST IDX files
-│   ├── framework/              # FX export, IR golden model, quantization, regression
 │   ├── LeNet5/                 # default network configuration and parameters
 │   ├── TinyMLP/                # LayerNorm and independent Q4 GELU coverage
 │   ├── TinyCNN/                # convolution and mixed pooling coverage
 │   ├── DepthwiseCNN/           # depthwise/pointwise, ReLU6, HardSwish and spatial FC
-│   └── unit/                   # opt-in low-level tests
+│   ├── TinyTransformer/        # patch embedding, attention, residuals and affine norms
+│   └── Unit/                   # opt-in low-level tests
 │       ├── operators/          # full operator Verilator driver
-│       └── systolic_array/     # tiled-array/TPU Verilator driver
+│       ├── systolic_array/     # tiled-array/TPU Verilator driver
+│       ├── matmul_engine/      # blocked network matrix-engine regression
+│       ├── transformer_ops/    # fixed-point Transformer arithmetic vectors
+│       └── compiler/           # schema/IR/DAG rejection and lifetime tests
 ├── scripts/                    # build/configuration integration
 └── tools/                      # Kconfig and fixdep sources
 ```
@@ -132,7 +137,8 @@ Each HDL backend independently provides the same reusable building blocks:
 | Convolution / dense | Standard, depthwise, pointwise, fully connected, parameterized tensor window buffer |
 | Pooling | 2x2 max, 2x2 average, global average |
 | Tensor | Add/multiply/max/min, Concat, Flatten, CHW/HWC conversion |
-| Normalization | integer LayerNorm with configurable vector length and output scale |
+| Normalization | integer LayerNorm and affine LayerNorm with Q6 gamma/Q4 beta |
+| Transformer | blocked MatMul, row Softmax Q0.7, reshape/permute, residual Add and axis mean |
 | Flow control | parameterized ready/valid FIFO and backpressure-safe tensor streams |
 
 The exact integer arithmetic and stream rules are defined in
@@ -148,6 +154,18 @@ make operators-all TOOL=mill
 
 `OperatorTestTop` exists only for regression. Accelerator tops instantiate
 the library components they need; no generated RTL crosses backend boundaries.
+
+## TinyTransformer
+
+`TinyTransformer` is a static, batch-one MNIST Encoder used to exercise DAG
+graphs and Transformer arithmetic end to end. It maps 28×28 input into sixteen
+7×7 patch tokens, applies learned position data, one two-head Pre-Norm Encoder
+block, token mean, and a ten-class linear head. Linear, QKᵀ and probability×V
+operations are tiled onto the selected backend's `MatMulEngine`; the default
+physical engine is 4×4 with a maximum K block of 32.
+
+See [the Transformer implementation contract](docs/TRANSFORMER.md) for graph,
+quantization, matrix tiling and test details.
 
 ## Requirements
 
@@ -182,18 +200,21 @@ make run DESIGN=cnn BACKEND=chisel TOOL=mill WAVE=n
 make run DESIGN=cnn BACKEND=spinal TOOL=sbt WAVE=n
 make run DESIGN=cnn MODEL=TinyMLP BACKEND=verilog WAVE=n
 make run DESIGN=cnn MODEL=TinyCNN BACKEND=chisel TOOL=mill WAVE=n
-make networks BACKEND=verilog WAVE=n       # four models, one backend
-make networks-all TOOL=mill WAVE=n         # four models, all backends
+make run DESIGN=cnn MODEL=TinyTransformer BACKEND=spinal TOOL=mill WAVE=n
+make networks BACKEND=verilog WAVE=n       # five models, one backend
+make networks-all TOOL=mill WAVE=n         # five models, all backends
 
 make run DESIGN=tpu BACKEND=spinal TOOL=mill \
   TPU_TILE_M=4 TPU_TILE_N=4 TPU_GRID_M=2 TPU_GRID_N=3 TPU_MAX_K=32 WAVE=n
 ```
 
-For CNN, the build cache is keyed by backend, Scala tool, canonical network
-SHA, and trace mode. Parameter-only updates are checked at launch time and do
-not rebuild RTL. TPU outputs remain separated by backend, tile/grid shape, and
-trace mode. Repeating an unchanged `make run` reuses generated RTL and the
-Verilator static library.
+For configured networks, the build cache is keyed by backend, Scala tool, the
+first 16 characters of the canonical network SHA-256, IR ABI, matrix-array
+shape (`NETWORK_ARRAY_M/N/MAX_K`), and trace mode. The complete
+digest remains embedded for runtime validation. Parameter-only updates are
+checked at launch time and do not rebuild RTL. TPU outputs remain separated by
+backend, tile/grid shape, and trace mode. Repeating an unchanged `make run`
+reuses generated RTL and the Verilator static library.
 
 ## Waveforms
 
@@ -220,6 +241,7 @@ its own directory:
 | TinyMLP | 97.63% | 97.61% |
 | TinyCNN | 98.50% | 98.41% |
 | DepthwiseCNN | 97.85% | 97.81% |
+| TinyTransformer | 95.07% | 93.92% |
 
 ```bash
 python3 -m pip install -r tests/LeNet5/requirements.txt

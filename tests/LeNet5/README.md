@@ -28,8 +28,8 @@
 | --- | --- |
 | `src/model.py` | PyTorch 网络定义；保留 `src` 以容纳 LeNet5 核心源码 |
 | `src/legacy_main.cpp` | 固定 `LeNet5` 顶层的显式兼容性回归驱动 |
-| `../framework/` | 四网络共享的训练、FX 配置、量化、位精确推理与比较工具 |
-| `network.json` | 已提交的 schema v1 顺序网络配置 |
+| `../../sw/framework/` | 五网络共享的训练、FX 配置、量化、位精确推理与比较工具 |
+| `network.json` | 已提交的 schema v2 DAG 网络配置 |
 | `params/` | 已提交的浮点模型、定点参数及 manifest |
 | `../data/MNIST/` | 四个网络共享的 MNIST IDX 数据 |
 
@@ -82,11 +82,8 @@ make -C tests/LeNet5 wave BACKEND=verilog
 | 文件 | 格式 |
 | --- | --- |
 | `float_model.npz` | 无 pickle 的浮点参数 NPZ |
-| `kernels.bin` | 2550 个 signed int8，Conv1 后接 Conv2 |
-| `weights.bin` | 41640 个 signed int8，依次为 FC1、FC2、FC3 |
-| `biases.bin` | 236 个 little-endian signed int32 |
-| `shifts.bin` | Conv1、Conv2、FC1、FC2 的4个右移量 |
-| `manifest.json` | 形状、顺序、精度、量化参数和 SHA256 |
+| `parameters.bin` | 按 tensor ID 排列、四字节对齐的 int8/uint8/int32 参数 blob |
+| `manifest.json` | 每个参数 tensor 的 ID、dtype、形状、偏移、数量和完整 SHA256 |
 
 参数流顺序及舍入、饱和规则以 `docs/LENET5_INTERFACE.md` 为准。
 通用顶层、静态库、C API 和 `OAO1` 格式见 `docs/RUNTIME.md`。

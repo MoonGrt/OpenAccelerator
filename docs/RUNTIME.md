@@ -20,20 +20,26 @@ PyTorch model --FX/ShapeProp--> network.json
                    libopenaccel.a + openaccel-launch
 ```
 
-Each `tests/<MODEL>/network.json` uses schema version 1. It records batch-one CHW
-int8 input shape, a strictly sequential list of layers, every input/output
-shape, parameter bindings and requantization slots, an int32 logits output,
-and the relative manifest path. Validation rejects unknown operators,
-branches, shape discontinuities, invalid groups, padding, pooling modes, and
-incorrect parameter counts before RTL generation.
+Repository models use schema version 2. It records explicit tensor IDs,
+static shape/dtype/quantization, a topologically ordered DAG, parameter tensor
+IDs and int32 logits. Branches, two-input nodes and residual edges are valid;
+validation rejects cycles/future references, duplicate producers, illegal
+broadcasts, shape mismatches and malformed parameter tensors. External schema
+v1 files are converted into the same IR v2 for compilation; their legacy
+multi-file artifacts remain a compatibility input rather than a repository
+model format.
 
 The schema recognizes standard/depthwise/pointwise convolution, Identity,
 ReLU, ReLU6, LeakyReLU, HardSwish, integer GELU approximation, 2x2 max/average
-pooling, global average pooling, Flatten, fully connected, and integer
-LayerNorm. The validator lowers every accepted graph to a backend-neutral IR
-containing opcodes, tensor capacities, parameter offsets and scheduling data.
-All three native executors consume that IR at generation/elaboration time and
-reuse one signed MAC with double-buffered activation storage.
+pooling, global average pooling, Flatten, fully connected, integer/affine
+LayerNorm, MatMul, reshape, permute, tensor Add, Softmax and axis mean. IR v2
+records tensor strides, producer/last-use positions and statically reused arena
+offsets, plus an aligned parameter table and workload-derived timeout.
+
+Linear and MatMul nodes are split into M/N/K blocks using the generated
+`NETWORK_ARRAY_M`, `NETWORK_ARRAY_N`, and `NETWORK_ARRAY_MAX_K` limits. Partial
+K results remain int32 until the final block, where bias and requantization are
+applied. Batched attention heads and non-square edge blocks use the same path.
 
 The canonical GELU is a committed 256-entry signed-int8 Q4 LUT generated from
 the tanh approximation with nearest-away rounding. It is independent of the
@@ -45,9 +51,12 @@ chooses an independent emitter; `auto` follows `.config`. Chisel and
 SpinalHDL support `TOOL=mill|sbt`.
 
 Generated RTL is cached below
-`hw/build/rtl/<backend>/network/<tool>/<network-sha>/`. Keeping the Scala tool
-in this path prevents Mill and sbt output from overwriting or reusing one
-another.
+`hw/build/rtl/<backend>/network/<tool>/<network-key>/`. `network-key` includes
+the first 16 hexadecimal characters of the canonical network SHA-256, IR ABI,
+and network matrix-engine shape; generated
+metadata and runtime validation retain the complete 64-character digest.
+Keeping the Scala tool in this path prevents Mill and sbt output from
+overwriting or reusing one another.
 
 ## Generated top
 
@@ -56,13 +65,15 @@ active-high `reset`, `clk`, and these ready/valid streams:
 
 | Stream | Payload | Meaning |
 | --- | --- | --- |
-| `param` | `kind[1:0]`, signed `data[31:0]` | 0 kernel, 1 dense weight, 2 bias, 3 shift |
+| `param` | `id[15:0]`, signed `data[31:0]` | tensor ID with an independent implicit element counter |
 | `input` | signed `data[7:0]` | one complete CHW tensor per inference |
 | `score` | unsigned `index[15:0]`, signed `data[31:0]` | logits in class order |
 | `class` | unsigned `data[15:0]` | lowest-index argmax after all logits |
 
 The producer holds its payload stable while valid is asserted and ready is
-low. Parameters remain resident across samples; reset invalidates them.
+low. Tensor IDs may be interleaved; an invalid ID, a full tensor or an extra
+element is rejected. Parameters remain resident across samples; reset
+invalidates all per-ID counters.
 
 ## Static library and C API
 
@@ -79,12 +90,13 @@ The archive directly contains the generated model, Verilator runtime, and C
 wrapper object files; it does not embed another archive. It is stored at:
 
 ```text
-sw/build/lib/<backend>/<tool>/<network-sha>/<trace>/libopenaccel.a
+sw/build/lib/<backend>/<tool>/<network-key>/<trace>/libopenaccel.a
 ```
 
 RTL and the library rebuild only when the network or backend implementation
-changes. Parameters are loaded at runtime, so weight-only updates reuse the
-compiled model but must match the manifest size and SHA256. Trace and
+changes. Parameters are loaded from one aligned `parameters.bin`, so
+weight-only updates reuse the compiled model but must match the manifest
+tensor table and SHA256. Trace and
 non-trace libraries have separate cache entries.
 
 ## Launcher and output format
