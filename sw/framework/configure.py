@@ -74,9 +74,14 @@ def export_graph(model_dir: Path) -> dict:
 
     model_source = model_dir if (model_dir / "model.py").is_file() else model_dir / "src"
     sys.path.insert(0, str(model_source.resolve()))
-    from model import MODEL_NAME, build_model
+    import model as model_definition
 
-    model = build_model().eval()
+    model_name = model_definition.MODEL_NAME
+    input_shape = tuple(getattr(model_definition, "INPUT_SHAPE", (1, 28, 28)))
+    if len(input_shape) != 3 or any(int(size) <= 0 for size in input_shape):
+        raise ValueError(f"{model_name} INPUT_SHAPE must be positive CHW")
+
+    model = model_definition.build_model().eval()
     # A few historical models expose an optional diagnostics argument.  Keep
     # that Python-only convenience out of the hardware graph without adding
     # FX assertion nodes or a second hardware input.
@@ -94,7 +99,7 @@ def export_graph(model_dir: Path) -> dict:
     else:
         module_prefix = ""
     traced = symbolic_trace(model)
-    ShapeProp(traced).propagate(torch.zeros(1, 1, 28, 28))
+    ShapeProp(traced).propagate(torch.zeros(1, *input_shape))
     modules = dict(traced.named_modules())
     output_node = next(node for node in traced.graph.nodes if node.op == "output")
     final_fx = output_node.args[0]
@@ -119,7 +124,7 @@ def export_graph(model_dir: Path) -> dict:
     # calibrated activation domains are part of its bit-exact compatibility
     # contract and allow migration to schema v2 without changing logits.
     legacy_output_fracs = ({"conv1": 5, "conv2": 3, "fc1": 2, "fc2": 2}
-                           if MODEL_NAME == "LeNet5" else {})
+                           if model_name == "LeNet5" else {})
 
     for fx_node in traced.graph.nodes:
         if fx_node.op == "placeholder":
@@ -278,6 +283,30 @@ def export_graph(model_dir: Path) -> dict:
                 node["inputs"] = [tensor_names[source]]
                 node["attrs"] = {"axis": -1}
                 node["output_dtype"], node["output_frac_bits"] = "int8", 7
+            elif function in {"cat", "concat"}:
+                values = fx_node.args[0]
+                if not isinstance(values, (tuple, list)) or len(values) != 2:
+                    raise ValueError(
+                        f"{fx_node.name} requires exactly two concat inputs"
+                    )
+                dimension = int(
+                    fx_node.kwargs.get(
+                        "dim",
+                        fx_node.args[1] if len(fx_node.args) > 1 else 0,
+                    )
+                )
+                full_rank = len(raw_shape(values[0]))
+                dimension = dimension + full_rank if dimension < 0 else dimension
+                if dimension == 0:
+                    raise ValueError(f"{fx_node.name} may not concat the batch axis")
+                lhs, rhs = values
+                if tensor_fracs[lhs] != tensor_fracs[rhs]:
+                    raise ValueError(f"{fx_node.name} inputs use different Q formats")
+                node["op"] = "concat"
+                node["inputs"] = [tensor_names[lhs], tensor_names[rhs]]
+                node["attrs"] = {"axis": dimension - 1}
+                node["output_dtype"] = "int8"
+                node["output_frac_bits"] = tensor_fracs[lhs]
             elif function in {"relu", "gelu", "hardswish"}:
                 source = fx_node.args[0]
                 op = {"relu": "relu", "gelu": "gelu_approx", "hardswish": "hard_swish"}[function]
@@ -309,9 +338,9 @@ def export_graph(model_dir: Path) -> dict:
     final_tensor = tensor_names[final_fx]
     config = {
         "schema_version": 2,
-        "name": MODEL_NAME,
+        "name": model_name,
         "input": {"tensor": "input", "batch": 1, "dtype": "int8", "layout": "CHW",
-                  "shape": [1, 28, 28], "frac_bits": 7},
+                  "shape": list(input_shape), "frac_bits": 7},
         "parameter_tensors": parameter_specs,
         "nodes": nodes,
         "output": {"tensor": final_tensor, "dtype": "int32",

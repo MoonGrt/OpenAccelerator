@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Schema-v2 DAG, v1 compatibility, and static-arena compiler regression."""
+
+import copy
+import subprocess
+import sys
+import tempfile
+import textwrap
+from pathlib import Path
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPOSITORY_ROOT / "sw/runtime"))
+
+from config import (  # noqa: E402
+    ConfigError,
+    load_json,
+    network_sha,
+    validate_artifacts,
+    validate_network,
+)
+from ir import (  # noqa: E402
+    IR_ABI_VERSION,
+    OPCODES,
+    blocked_matmul_cycles,
+    compile_network,
+    gelu_q4_lut,
+    softmax_q7_lut,
+)
+
+
+MODEL_PATHS = (
+    REPOSITORY_ROOT / "tests/cnn/LeNet5/network.json",
+    REPOSITORY_ROOT / "tests/cnn/TinyMLP/network.json",
+    REPOSITORY_ROOT / "tests/cnn/TinyCNN/network.json",
+    REPOSITORY_ROOT / "tests/cnn/DepthwiseCNN/network.json",
+    REPOSITORY_ROOT / "tests/cnn/CNN4/network.json",
+    REPOSITORY_ROOT / "tests/cnn/SqueezeNet/network.json",
+    REPOSITORY_ROOT / "tests/transformer/TinyTransformer/network.json",
+    REPOSITORY_ROOT / "tests/transformer/AttentionOnly/network.json",
+    REPOSITORY_ROOT / "tests/transformer/MicroTransformer/network.json",
+    REPOSITORY_ROOT / "tests/transformer/HybridTransformer/network.json",
+)
+
+REQUIRED_OPERATIONS = {
+    "conv2d",
+    "depthwise_conv2d",
+    "pointwise_conv2d",
+    "linear",
+    "layer_norm",
+    "layer_norm_affine",
+    "reshape",
+    "permute",
+    "tensor_add",
+    "parameter_add",
+    "concat",
+    "matmul",
+    "requantize",
+    "softmax",
+    "reduce_mean",
+}
+
+
+def assert_rejected(config, message_fragment):
+    try:
+        validate_network(config)
+    except ConfigError as error:
+        assert message_fragment in str(error), (message_fragment, str(error))
+        return
+    raise AssertionError(
+        f"configuration unexpectedly accepted ({message_fragment})"
+    )
+
+
+def v1_fixture():
+    return {
+        "schema_version": 1,
+        "name": "V1Fixture",
+        "input": {
+            "batch": 1,
+            "dtype": "int8",
+            "layout": "CHW",
+            "shape": [1, 2, 2],
+        },
+        "layers": [
+            {
+                "name": "gap",
+                "op": "global_avg_pool2d",
+                "input_shape": [1, 2, 2],
+                "output_shape": [1, 1, 1],
+            },
+            {
+                "name": "flatten",
+                "op": "flatten",
+                "input_shape": [1, 1, 1],
+                "output_shape": [1],
+            },
+            {
+                "name": "fc",
+                "op": "linear",
+                "input_shape": [1],
+                "output_shape": [10],
+                "out_features": 10,
+                "parameters": {
+                    "weight": {
+                        "file": "weights.bin",
+                        "offset": 0,
+                        "count": 10,
+                        "dtype": "int8",
+                    },
+                    "bias": {
+                        "file": "biases.bin",
+                        "offset": 0,
+                        "count": 10,
+                        "dtype": "int32-le",
+                    },
+                },
+            },
+        ],
+        "output": {
+            "dtype": "int32",
+            "shape": [10],
+            "classes": 10,
+            "emit_argmax": True,
+        },
+        "parameters": {"manifest": "params/manifest.json"},
+    }
+
+
+def run_configure(directory, source):
+    output = directory / "network.json"
+    (directory / "model.py").write_text(textwrap.dedent(source))
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(REPOSITORY_ROOT / "sw/framework/configure.py"),
+            "--model-dir",
+            str(directory),
+            "--output",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return result, output
+
+
+def check_ir(config):
+    ir = compile_network(config)
+    assert ir["ir_abi_version"] == IR_ABI_VERSION == 3
+    assert len(ir["nodes"]) == len(config["nodes"])
+    assert all(node["opcode"] == OPCODES[node["op"]] for node in ir["nodes"])
+    assert ir["activation_arena_words"] <= sum(
+        tensor["elements"] for tensor in ir["tensors"]
+    )
+    assert all("arena_offset" in tensor for tensor in ir["tensors"])
+    assert [item["id"] for item in ir["parameter_tensors"]] == list(
+        range(len(ir["parameter_tensors"]))
+    )
+
+
+def main():
+    configs = [validate_network(load_json(path)) for path in MODEL_PATHS]
+    configs_by_name = {config["name"]: config for config in configs}
+    assert all(config["schema_version"] == 2 for config in configs)
+
+    legacy_config = validate_network(v1_fixture())
+    assert legacy_config["schema_version"] == 1
+    legacy_ir = compile_network(legacy_config)
+    assert legacy_ir["ir_version"] == 2
+    assert legacy_ir["nodes"][-1]["op"] == "linear"
+
+    fixture = validate_network(
+        load_json(REPOSITORY_ROOT / "tests/unit/dag_runtime/network.json")
+    )
+    fixture_ir = compile_network(fixture)
+    transpose_node = next(
+        node for node in fixture_ir["nodes"] if node["op"] == "matmul"
+    )
+    assert transpose_node["attrs"]["transpose_a"]
+    assert not transpose_node["attrs"]["transpose_b"]
+
+    operations = {
+        node["op"]
+        for config in (*configs, fixture)
+        for node in config["nodes"]
+    }
+    assert REQUIRED_OPERATIONS <= operations, REQUIRED_OPERATIONS - operations
+    for config in configs:
+        check_ir(config)
+
+    cnn4 = configs_by_name["CNN4"]
+    padded_convolution = next(
+        node for node in cnn4["nodes"] if node["op"] == "conv2d"
+    )
+    assert padded_convolution["attrs"]["padding"] == [1, 1]
+    padded_ir = compile_network(cnn4)
+    padded_ir_node = next(
+        node for node in padded_ir["nodes"] if node["op"] == "conv2d"
+    )
+    assert padded_ir_node["attrs"]["padding"] == [1, 1]
+
+    attention_only = configs_by_name["AttentionOnly"]
+    assert not any(node["op"] == "gelu_approx" for node in attention_only["nodes"])
+    assert sum(node["op"] == "tensor_add" for node in attention_only["nodes"]) == 1
+
+    micro = configs_by_name["MicroTransformer"]
+    assert sum(node["op"] == "tensor_add" for node in micro["nodes"]) == 2
+    assert any(node["op"] == "gelu_approx" for node in micro["nodes"])
+
+    hybrid = configs_by_name["HybridTransformer"]
+    assert hybrid["input"]["shape"] == [3, 32, 32]
+    assert sum(node["op"] == "conv2d" for node in hybrid["nodes"]) == 2
+
+    assert len(gelu_q4_lut()) == 256
+    assert len(softmax_q7_lut()) == 256
+    assert softmax_q7_lut()[0] == 32767
+    assert blocked_matmul_cycles(16, 16, 16, 4, 4, 32) == 2704
+    assert blocked_matmul_cycles(16, 16, 16, 4, 4, 32) < 4096
+
+    transformer = configs_by_name["TinyTransformer"]
+    broken = copy.deepcopy(transformer)
+    broken["nodes"][0]["op"] = "unknown"
+    assert_rejected(broken, "unsupported op")
+
+    broken = copy.deepcopy(transformer)
+    broken["nodes"][3]["inputs"] = ["future"]
+    assert_rejected(broken, "undefined/future")
+
+    broken = copy.deepcopy(transformer)
+    broken["nodes"][22]["inputs"][1] = "patch_embed"
+    assert_rejected(broken, "equal shapes")
+
+    broken = copy.deepcopy(transformer)
+    broken["parameter_tensors"][2]["id"] = 99
+    assert_rejected(broken, "dense")
+
+    try:
+        validate_artifacts(
+            MODEL_PATHS[1],
+            REPOSITORY_ROOT / "tests/cnn/TinyCNN/params",
+        )
+    except ConfigError as error:
+        assert "different network" in str(error)
+    else:
+        raise AssertionError("mismatched manifest accepted")
+
+    assert all(len(network_sha(config)) == 64 for config in configs)
+
+    with tempfile.TemporaryDirectory() as temporary:
+        result, output = run_configure(
+            Path(temporary),
+            """
+            from torch import nn
+            MODEL_NAME = "Bad"
+
+            def build_model():
+                return nn.Sequential(nn.Flatten(), nn.Sigmoid(), nn.Linear(784, 10))
+            """,
+        )
+        assert result.returncode
+        assert "unsupported module" in result.stderr
+        assert not output.exists()
+
+    with tempfile.TemporaryDirectory() as temporary:
+        result, output = run_configure(
+            Path(temporary),
+            """
+            import torch
+            from torch import nn
+
+            MODEL_NAME = "Branch"
+
+            class Branch(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.flatten = nn.Flatten()
+                    self.left = nn.Linear(784, 16)
+                    self.right = nn.Linear(784, 16)
+                    self.output = nn.Linear(16, 10)
+
+                def forward(self, value):
+                    value = self.flatten(value)
+                    return self.output(self.left(value) + self.right(value))
+
+            def build_model():
+                return Branch()
+            """,
+        )
+        graph = (
+            validate_network(load_json(output)) if result.returncode == 0 else None
+        )
+        assert graph
+        assert any(node["op"] == "tensor_add" for node in graph["nodes"])
+
+    print(
+        "schema-v2 compiler tests: PASS "
+        f"({len(operations)} opcodes, DAG/lifetime/manifest rejection, v1 lowering)"
+    )
+
+
+if __name__ == "__main__":
+    main()

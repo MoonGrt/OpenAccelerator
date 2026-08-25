@@ -19,14 +19,14 @@ NETWORK_ARRAY_MAX_K ?= 32
 
 ifeq ($(DESIGN),tpu)
 TOP := TPU
-DRIVER := $(OPENACCEL_HOME)/tests/Unit/systolic_array/systolic_array_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/systolic_array/systolic_array_main.cpp
 SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
 VERILATOR_PARAMS := -GTILE_M=$(TPU_TILE_M) -GTILE_N=$(TPU_TILE_N) -GGRID_M=$(TPU_GRID_M) -GGRID_N=$(TPU_GRID_N) -GMAX_K=$(TPU_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
 RTL_SOURCES := vsrc/accel/tpu.sv vsrc/compute/array/SystolicArray.sv
 else ifeq ($(DESIGN),cnn)
 TOP := LeNet5
-DRIVER := $(OPENACCEL_HOME)/tests/LeNet5/src/legacy_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/cnn/LeNet5/src/legacy_main.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
@@ -55,7 +55,7 @@ RTL_SOURCES := vsrc/accel/network.sv \
   vsrc/compute/array/SystolicArray.sv
 else ifeq ($(DESIGN),matmul-engine)
 TOP := MatMulEngine
-DRIVER := $(OPENACCEL_HOME)/tests/Unit/matmul_engine/matmul_engine_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/matmul_engine/matmul_engine_main.cpp
 SHAPE_KEY := m$(NETWORK_ARRAY_M)n$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)
 VERILATOR_PARAMS := -GROWS=$(NETWORK_ARRAY_M) -GCOLS=$(NETWORK_ARRAY_N) -GMAX_K=$(NETWORK_ARRAY_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DNETWORK_ARRAY_M=$(NETWORK_ARRAY_M) -DNETWORK_ARRAY_N=$(NETWORK_ARRAY_N) -DNETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)"
@@ -63,7 +63,7 @@ RTL_SOURCES := vsrc/compute/array/MatMulEngine.sv \
   vsrc/compute/array/SystolicArray.sv
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
-DRIVER := $(OPENACCEL_HOME)/tests/Unit/operators/operators_main.cpp
+DRIVER := $(OPENACCEL_HOME)/tests/unit/operators/operators_main.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=

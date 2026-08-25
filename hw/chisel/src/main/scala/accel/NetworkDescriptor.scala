@@ -81,6 +81,8 @@ private object NetworkDescriptor {
       "OA_KW" -> nodeValues(pair(_, "kernel", 1)),
       "OA_SH" -> nodeValues(pair(_, "stride", 0)),
       "OA_SW" -> nodeValues(pair(_, "stride", 1)),
+      "OA_PH" -> nodeValues(pair(_, "padding", 0, 0)),
+      "OA_PW" -> nodeValues(pair(_, "padding", 1, 0)),
       "OA_GROUPS" -> nodeValues(attribute(_, "groups", 1)),
       "OA_OUT_FEATURES" -> nodeValues(attribute(_, "out_features")),
       "OA_PARAMETER" -> nodeValues(n => attribute(n, "parameter", attribute(n, "output_scale"))),

@@ -7,14 +7,15 @@ AR ?= ar
 BACKEND ?= auto
 TOOL ?= $(if $(CONFIG_SBT),sbt,mill)
 WAVE ?= $(CONFIG_WAVE)
-NETWORK ?= $(OPENACCEL_HOME)/tests/LeNet5/network.json
-PARAMS ?= $(OPENACCEL_HOME)/tests/LeNet5/params
+NETWORK ?= $(OPENACCEL_HOME)/tests/cnn/LeNet5/network.json
+PARAMS ?= $(OPENACCEL_HOME)/tests/cnn/LeNet5/params
 INPUT ?=
 OUTPUT ?=
 WAVE_FILE ?=
 NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
 NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
+IR_ABI_VERSION := 3
 
 ifeq ($(BACKEND),auto)
   ifeq ($(CONFIG_CHISEL),y)
@@ -38,7 +39,7 @@ endif
 NETWORK_SHA := $(shell $(PYTHON) runtime/config.py $(NETWORK) --params $(PARAMS) --print-sha 2>/dev/null)
 # Cache paths only need a compact identity.  The generated metadata and the
 # runtime manifest check continue to carry and compare the complete SHA-256.
-NETWORK_KEY := $(shell printf '%s' '$(NETWORK_SHA)' | cut -c 1-16)-a$(NETWORK_ARRAY_M)x$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)-ir2
+NETWORK_KEY := $(shell printf '%s' '$(NETWORK_SHA)' | cut -c 1-16)-a$(NETWORK_ARRAY_M)x$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)-ir$(IR_ABI_VERSION)
 TRACE_MODE := $(if $(filter y,$(WAVE)),trace,notrace)
 TRACE_VALUE := $(if $(filter y,$(WAVE)),1,0)
 BUILD := build

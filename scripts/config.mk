@@ -40,7 +40,7 @@ help:
 	@echo "  menuconfig / savedefconfig"
 	@echo "  make / run                 default LeNet5 runtime regression"
 	@echo "  make run MODEL=TinyCNN     run one configured network"
-	@echo "  make networks              run all four networks on one backend"
+	@echo "  make networks              run all ten networks on one backend"
 	@echo "  make networks-all          run all networks on all three backends"
 	@echo "  build / rtl / verilate / wave"
 	@echo "  legacy-cnn BACKEND=<backend>  fixed LeNet5 top regression"

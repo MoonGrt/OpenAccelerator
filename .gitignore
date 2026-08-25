@@ -8,10 +8,14 @@ target
 /hw/build/
 /sw/build/
 /tests/*/build/
-/tests/Unit/*/build/
+/tests/*/*/build/
 /tests/build/
 /tools/fixdep/build/
 /.bsp/
 /.scala-build/
 __pycache__/
 *.pyc
+*.vcd
+/tests/data/.downloads/
+/tests/data/MNIST/*-ubyte
+/tests/data/CIFAR10/*.bin

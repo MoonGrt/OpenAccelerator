@@ -230,7 +230,7 @@ def _v2_output_shape(node: dict, inputs: list[list[int]], parameters: dict[int, 
         sh, sw = _pair(attrs.get("stride"), f"{prefix}.attrs.stride")
         ph, pw = _pair(attrs.get("padding", [0, 0]), f"{prefix}.attrs.padding", True)
         groups = attrs.get("groups", 1)
-        _require(ph == pw == 0 and isinstance(out_channels, int) and out_channels > 0 and
+        _require(isinstance(out_channels, int) and out_channels > 0 and
                  isinstance(groups, int) and groups > 0 and channels % groups == 0 and
                  out_channels % groups == 0, f"{prefix} convolution attributes are invalid")
         if op == "depthwise_conv2d":
@@ -243,7 +243,8 @@ def _v2_output_shape(node: dict, inputs: list[list[int]], parameters: dict[int, 
                [out_channels, channels // groups, kh, kw], f"{prefix}.parameters.weight")
         _param(parameters, params.get("bias"), "int32-le", [out_channels],
                f"{prefix}.parameters.bias")
-        out_h, out_w = (height - kh) // sh + 1, (width - kw) // sw + 1
+        out_h = (height + 2 * ph - kh) // sh + 1
+        out_w = (width + 2 * pw - kw) // sw + 1
         _require(out_h > 0 and out_w > 0, f"{prefix} kernel exceeds input")
         return [out_channels, out_h, out_w]
     if op == "linear":

@@ -163,7 +163,14 @@ class LeNet5 extends Component {
         conv1.write((oc * 576 + row * 24 + col).resized, activate(macNext, shifts(0))); tap := 0
         when(col === 23) { col := 0
           when(row === 23) { row := 0
-            when(oc === 5) { oc := 0; state := State.pool1State; accumulator := 0 } otherwise { oc := oc + 1; accumulator := biases.readAsync((oc + 1).resized) }
+            when(oc === 5) {
+              oc := 0
+              state := State.pool1State
+              accumulator := 0
+            } otherwise {
+              oc := oc + 1
+              accumulator := biases.readAsync((oc + 1).resized)
+            }
           } otherwise { row := row + 1; accumulator := biases.readAsync(oc.resized) }
         } otherwise { col := col + 1; accumulator := biases.readAsync(oc.resized) }
       } otherwise { accumulator := macNext; tap := tap + 1 }
@@ -186,7 +193,14 @@ class LeNet5 extends Component {
         conv2.write((oc * 64 + row * 8 + col).resized, activate(macNext, shifts(1))); tap := 0
         when(col === 7) { col := 0
           when(row === 7) { row := 0
-            when(oc === 15) { oc := 0; state := State.pool2State; accumulator := 0 } otherwise { oc := oc + 1; accumulator := biases.readAsync((7 + oc).resized) }
+            when(oc === 15) {
+              oc := 0
+              state := State.pool2State
+              accumulator := 0
+            } otherwise {
+              oc := oc + 1
+              accumulator := biases.readAsync((7 + oc).resized)
+            }
           } otherwise { row := row + 1; accumulator := biases.readAsync((6 + oc).resized) }
         } otherwise { col := col + 1; accumulator := biases.readAsync((6 + oc).resized) }
       } otherwise { accumulator := macNext; tap := tap + 1 }
@@ -224,7 +238,13 @@ class LeNet5 extends Component {
       when(tap === 83) {
         scores.write(neuron.resized, macNext); tap := 0
         when(neuron === 0 || macNext > bestScore) { bestScore := macNext; bestClass := neuron.resized }
-        when(neuron === 9) { scoreCount := 0; state := State.scoreState } otherwise { neuron := neuron + 1; accumulator := biases.readAsync((227 + neuron).resized) }
+        when(neuron === 9) {
+          scoreCount := 0
+          state := State.scoreState
+        } otherwise {
+          neuron := neuron + 1
+          accumulator := biases.readAsync((227 + neuron).resized)
+        }
       } otherwise { accumulator := macNext; tap := tap + 1 }
     }
     is(State.scoreState) {

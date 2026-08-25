@@ -7,8 +7,14 @@ import argparse
 import math
 from pathlib import Path
 
-from config import (ConfigError, load_json, network_sha, parameter_counts,
-                    sha256_bytes, validate_network)
+from config import (
+    ConfigError,
+    load_json,
+    network_sha,
+    parameter_counts,
+    sha256_bytes,
+    validate_network,
+)
 from ir import IR_ABI_VERSION, compile_network, write_ir
 
 
@@ -33,7 +39,12 @@ def main() -> int:
     except ConfigError as error:
         parser.error(str(error))
 
-    if not (1 <= args.array_m <= 8 and 1 <= args.array_n <= 8 and 1 <= args.array_max_k <= 64):
+    valid_array_shape = (
+        1 <= args.array_m <= 8
+        and 1 <= args.array_n <= 8
+        and 1 <= args.array_max_k <= 64
+    )
+    if not valid_array_shape:
         parser.error("network array dimensions are out of range")
     ir["network_array"] = {
         "rows": args.array_m,
@@ -53,23 +64,38 @@ def main() -> int:
         f"static const size_t OA_SCORE_COUNT = {config['output']['classes']}u;",
         f"static const size_t OA_PARAM_TENSOR_COUNT = {counts['tensors']}u;",
         f"static const size_t OA_PARAMETER_ELEMENTS = {ir['parameter_elements']}u;",
-        f"static const size_t OA_INFER_TIMEOUT_CYCLES = {max(10000, ir['workload_cycles_scalar'] * 8)}u;",
+        "static const size_t OA_INFER_TIMEOUT_CYCLES = "
+        f"{max(10000, ir['workload_cycles_scalar'] * 8)}u;",
         f"static const unsigned OA_IR_ABI_VERSION = {IR_ABI_VERSION}u;",
         f"static const unsigned OA_NETWORK_ARRAY_M = {args.array_m}u;",
         f"static const unsigned OA_NETWORK_ARRAY_N = {args.array_n}u;",
         f"static const unsigned OA_NETWORK_ARRAY_MAX_K = {args.array_max_k}u;",
-        "static const unsigned OA_PARAM_COUNTS[] = {" + ",".join(str(x["count"]) + "u" for x in ir["parameter_tensors"]) + "};",
-        "static const unsigned OA_PARAM_WIDTHS[] = {" + ",".join("4u" if x["dtype"] == "int32-le" else "1u" for x in ir["parameter_tensors"]) + "};",
+        "static const unsigned OA_PARAM_COUNTS[] = {"
+        + ",".join(
+            str(parameter["count"]) + "u"
+            for parameter in ir["parameter_tensors"]
+        )
+        + "};",
+        "static const unsigned OA_PARAM_WIDTHS[] = {"
+        + ",".join(
+            "4u" if parameter["dtype"] == "int32-le" else "1u"
+            for parameter in ir["parameter_tensors"]
+        )
+        + "};",
     ]
     header.extend(["#endif", ""])
-    (args.output / "network_metadata.h").write_text("\n".join(header), encoding="utf-8")
+    (args.output / "network_metadata.h").write_text(
+        "\n".join(header),
+        encoding="utf-8",
+    )
     (args.output / "network.mk").write_text(
         f"NETWORK_SHA := {digest}\n"
         f"NETWORK_SHORT_SHA := {digest[:16]}\n"
         f"NETWORK_INPUT_COUNT := {input_count}\n"
         f"NETWORK_SCORE_COUNT := {config['output']['classes']}\n"
         f"IR_ABI_VERSION := {IR_ABI_VERSION}\n",
-        encoding="utf-8")
+        encoding="utf-8",
+    )
     print(digest)
     return 0
 

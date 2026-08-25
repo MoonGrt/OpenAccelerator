@@ -1,8 +1,8 @@
-# TinyTransformer implementation
+# Transformer examples and implementation
 
 ## Network
 
-`tests/TinyTransformer/network.json` is the schema-v2 source of truth for a
+`tests/transformer/TinyTransformer/network.json` is the schema-v2 source of truth for a
 batch-one MNIST Encoder:
 
 ```text
@@ -18,6 +18,19 @@ batch-one MNIST Encoder:
 There is no dedicated, dimension-specific Transformer top. The compiler lowers
 the graph to IR v2 descriptors and the generic `OpenAccelNetwork` scheduler
 executes the same DAG on every backend.
+
+## Example portfolio
+
+| Model | Dataset | Encoder | Purpose |
+| --- | --- | --- | --- |
+| TinyTransformer | MNIST | 16-wide, two heads, FFN 32 | Baseline complete Encoder |
+| AttentionOnly | MNIST | 8-wide, one head, no FFN | Isolated attention datapath |
+| MicroTransformer | MNIST | 8-wide, one head, FFN 16 | Narrow complete Encoder |
+| HybridTransformer | CIFAR-10 | Conv stem, 16-wide, two heads | RGB CNN/Transformer composition |
+
+The two narrow MNIST examples use a flattened token readout so spatial patch
+information is retained despite the 8-element token width. TinyTransformer and
+HybridTransformer use token-mean classification.
 
 ## Fixed-point rules
 
@@ -53,16 +66,19 @@ deliberate output stalls. This is below the 4096-cycle scalar-MAC baseline.
 make run MODEL=TinyTransformer BACKEND=verilog WAVE=n
 make run MODEL=TinyTransformer BACKEND=chisel TOOL=mill WAVE=n
 make run MODEL=TinyTransformer BACKEND=spinal TOOL=sbt WAVE=n
+make run MODEL=AttentionOnly BACKEND=verilog WAVE=n
+make run MODEL=MicroTransformer BACKEND=chisel TOOL=mill WAVE=n
+make run MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
 
 make run MODEL=TinyTransformer BACKEND=verilog \
   NETWORK_ARRAY_M=2 NETWORK_ARRAY_N=3 NETWORK_ARRAY_MAX_K=16 WAVE=n
 
-make -C tests/Unit matmul-engine BACKEND=verilog
-make -C tests/Unit transformer-ops
-make -C tests/Unit compiler
+make -C tests/unit matmul-engine BACKEND=verilog
+make -C tests/unit transformer-ops
+make -C tests/unit compiler
 ```
 
-The complete-network regression compares ten int32 logits and the final class
-for ten deterministic MNIST samples against the bit-exact software model. The
-committed model reaches 95.07% floating-point and 93.92% fixed-point accuracy
-on all 10,000 MNIST test images.
+Each complete-network regression compares ten int32 logits and the final class
+for ten deterministic class-balanced samples against the bit-exact software
+model. Full-dataset accuracy and the parameter/network SHA values are recorded
+in each model's committed manifest.

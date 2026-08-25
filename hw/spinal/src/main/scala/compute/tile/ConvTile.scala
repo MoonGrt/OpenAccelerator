@@ -68,8 +68,17 @@ class Convolution(config: ConvConfig) extends Component {
     kernelCnt := kernelCnt + 1
   }
   // ---Convolution ---
-  val pixels = if (insigned) (0 until kernelSize).flatMap(i => (0 until kernelSize).map(j => matrix.io.matrix.m(i)(j)))
-               else (0 until kernelSize).flatMap(i => (0 until kernelSize).map(j => matrix.io.matrix.m(i)(j).asUInt.resize(dataWidth + 1).asSInt))
+  val pixels = if (insigned) {
+    (0 until kernelSize).flatMap { row =>
+      (0 until kernelSize).map(column => matrix.io.matrix.m(row)(column))
+    }
+  } else {
+    (0 until kernelSize).flatMap { row =>
+      (0 until kernelSize).map { column =>
+        matrix.io.matrix.m(row)(column).asUInt.resize(dataWidth + 1).asSInt
+      }
+    }
+  }
   val acc = (pixels, kernelRegs).zipped.map(_ * _).reduce(_ + _).resize(32)
   val shifted = (acc >> kernelShift)
   val convolution = shifted.resize(convWidth)

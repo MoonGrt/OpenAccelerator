@@ -19,8 +19,19 @@ NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
 SUPPORTED_BACKENDS := auto verilog chisel spinal
 SUPPORTED_DESIGNS := auto cnn tpu
-SUPPORTED_MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN TinyTransformer
+CNN_MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN CNN4 SqueezeNet
+TRANSFORMER_MODELS := TinyTransformer AttentionOnly MicroTransformer HybridTransformer
+SUPPORTED_MODELS := $(CNN_MODELS) $(TRANSFORMER_MODELS)
 GTKWAVE ?= gtkwave
+
+MODEL_GROUP := $(if $(filter $(MODEL),$(TRANSFORMER_MODELS)),transformer,cnn)
+MODEL_DIR := tests/$(MODEL_GROUP)/$(MODEL)
+NETWORK_ARGS := BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) \
+  NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) \
+  NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)
+TPU_ARGS := BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
+  TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) \
+  TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K)
 
 ifneq ($(filter $(BACKEND),$(SUPPORTED_BACKENDS)),$(BACKEND))
 $(error Unsupported BACKEND=$(BACKEND); use auto, verilog, chisel, or spinal)
@@ -52,28 +63,25 @@ endif
 
 build:
 	@if [ "$(ACCEL_DESIGN)" = tpu ]; then \
-	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
-	    TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) rtl; \
+	  $(MAKE) -C hw $(TPU_ARGS) rtl; \
 	else \
-	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K) build; \
+	  $(MAKE) -C $(MODEL_DIR) $(NETWORK_ARGS) build; \
 	fi
 
 rtl:
 	@if [ "$(ACCEL_DESIGN)" = tpu ]; then \
-	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
-	    TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) rtl; \
+	  $(MAKE) -C hw $(TPU_ARGS) rtl; \
 	else \
-	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K) rtl; \
+	  $(MAKE) -C $(MODEL_DIR) $(NETWORK_ARGS) rtl; \
 	fi
 
 verilate: build
 
 run:
 	@if [ "$(ACCEL_DESIGN)" = tpu ]; then \
-	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=$(WAVE) \
-	    TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K) run; \
+	  $(MAKE) -C hw $(TPU_ARGS) run; \
 	else \
-	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K) run; \
+	  $(MAKE) -C $(MODEL_DIR) $(NETWORK_ARGS) run; \
 	fi
 
 networks:
@@ -102,8 +110,8 @@ wave:
 	  $(MAKE) run DESIGN=tpu BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y; \
 	  $(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=tpu TOOL=$(TOOL) WAVE=y wave; \
 	else \
-	  $(MAKE) -C tests/$(MODEL) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y run; \
-	  $(GTKWAVE) tests/$(MODEL)/build/OpenAccelNetwork.vcd >/dev/null 2>&1 & \
+	  $(MAKE) -C $(MODEL_DIR) BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y run; \
+	  $(GTKWAVE) $(MODEL_DIR)/build/OpenAccelNetwork.vcd >/dev/null 2>&1 & \
 	fi
 
 clean:

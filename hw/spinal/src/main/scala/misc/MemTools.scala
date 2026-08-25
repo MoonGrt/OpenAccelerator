@@ -9,7 +9,14 @@ object MemTools {
   // File Loador
   // -------------------------------
   // Raw HEX (Intel HEX Format)
-  def loadRawHexFile(path: String, wordSize: Int, bigEndian: Boolean, hexOffset: BigInt, wordCount: Int, allowOverflow: Boolean): Array[BigInt] = {
+  def loadRawHexFile(
+      path: String,
+      wordSize: Int,
+      bigEndian: Boolean,
+      hexOffset: BigInt,
+      wordCount: Int,
+      allowOverflow: Boolean
+  ): Array[BigInt] = {
     def hToI(that: String, start: Int, size: Int) = Integer.parseInt(that.substring(start, start + size), 16)
     val tmp = Array.fill[BigInt](wordCount)(0)
     var offset = 0

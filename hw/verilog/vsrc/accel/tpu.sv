@@ -24,26 +24,26 @@ module TPU #(
   parameter GRID_N = 2,
   parameter MAX_K = 32
 ) (
-  input  wire                    clk,
-  input  wire                    reset,
-  input  wire                    cfg_join,
+  input  wire               clk,
+  input  wire               reset,
+  input  wire               cfg_join,
 
-  input  wire                    cfg_valid,
-  output wire                    cfg_ready,
-  input  wire [5:0]              cfg_m,
-  input  wire [5:0]              cfg_n,
-  input  wire [5:0]              cfg_k,
-  input  wire                    a_valid,
-  output wire                    a_ready,
-  input  wire signed [7:0]       a_data,
-  input  wire                    b_valid,
-  output wire                    b_ready,
-  input  wire signed [7:0]       b_data,
-  input  wire                    start_valid,
-  output wire                    start_ready,
-  output wire                    c_valid,
-  input  wire                    c_ready,
-  output wire signed [31:0]      c_data
+  input  wire               cfg_valid,
+  output wire               cfg_ready,
+  input  wire [5:0]         cfg_m,
+  input  wire [5:0]         cfg_n,
+  input  wire [5:0]         cfg_k,
+  input  wire               a_valid,
+  output wire               a_ready,
+  input  wire signed [7:0]  a_data,
+  input  wire               b_valid,
+  output wire               b_ready,
+  input  wire signed [7:0]  b_data,
+  input  wire               start_valid,
+  output wire               start_ready,
+  output wire               c_valid,
+  input  wire               c_ready,
+  output wire signed [31:0] c_data
   `TPU_TILE_PORT(1)
   `TPU_TILE_PORT(2)
   `TPU_TILE_PORT(3)

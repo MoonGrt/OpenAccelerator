@@ -1,0 +1,811 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [
+      3,
+      32,
+      32
+    ],
+    "tensor": "input"
+  },
+  "name": "SqueezeNet",
+  "nodes": [
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 24,
+        "padding": [
+          1,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "input"
+      ],
+      "name": "stem",
+      "op": "conv2d",
+      "output": "stem",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        32,
+        32
+      ],
+      "parameters": {
+        "bias": 1,
+        "weight": 0
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 2
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "stem"
+      ],
+      "name": "stem_relu",
+      "op": "relu",
+      "output": "stem_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        32,
+        32
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "stem_relu"
+      ],
+      "name": "pool1",
+      "op": "max_pool2d",
+      "output": "pool1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        16,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 12,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "pool1"
+      ],
+      "name": "fire1_squeeze",
+      "op": "pointwise_conv2d",
+      "output": "fire1_squeeze",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        12,
+        16,
+        16
+      ],
+      "parameters": {
+        "bias": 4,
+        "weight": 3
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 5
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "fire1_squeeze"
+      ],
+      "name": "fire1_squeeze_relu",
+      "op": "relu",
+      "output": "fire1_squeeze_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        12,
+        16,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 24,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "fire1_squeeze_relu"
+      ],
+      "name": "fire1_expand1",
+      "op": "pointwise_conv2d",
+      "output": "fire1_expand1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        16,
+        16
+      ],
+      "parameters": {
+        "bias": 7,
+        "weight": 6
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 8
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "fire1_expand1"
+      ],
+      "name": "fire1_expand1_relu",
+      "op": "relu",
+      "output": "fire1_expand1_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        16,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 24,
+        "padding": [
+          1,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "fire1_squeeze_relu"
+      ],
+      "name": "fire1_expand3",
+      "op": "conv2d",
+      "output": "fire1_expand3",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        16,
+        16
+      ],
+      "parameters": {
+        "bias": 10,
+        "weight": 9
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 11
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "fire1_expand3"
+      ],
+      "name": "fire1_expand3_relu",
+      "op": "relu",
+      "output": "fire1_expand3_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        16,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "axis": 0
+      },
+      "inputs": [
+        "fire1_expand1_relu",
+        "fire1_expand3_relu"
+      ],
+      "name": "cat",
+      "op": "concat",
+      "output": "cat",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        48,
+        16,
+        16
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "cat"
+      ],
+      "name": "pool2",
+      "op": "max_pool2d",
+      "output": "pool2",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        48,
+        8,
+        8
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 16,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "pool2"
+      ],
+      "name": "fire2_squeeze",
+      "op": "pointwise_conv2d",
+      "output": "fire2_squeeze",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        8,
+        8
+      ],
+      "parameters": {
+        "bias": 13,
+        "weight": 12
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 14
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "fire2_squeeze"
+      ],
+      "name": "fire2_squeeze_relu",
+      "op": "relu",
+      "output": "fire2_squeeze_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        8,
+        8
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 32,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "fire2_squeeze_relu"
+      ],
+      "name": "fire2_expand1",
+      "op": "pointwise_conv2d",
+      "output": "fire2_expand1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        32,
+        8,
+        8
+      ],
+      "parameters": {
+        "bias": 16,
+        "weight": 15
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 17
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "fire2_expand1"
+      ],
+      "name": "fire2_expand1_relu",
+      "op": "relu",
+      "output": "fire2_expand1_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        32,
+        8,
+        8
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 32,
+        "padding": [
+          1,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "fire2_squeeze_relu"
+      ],
+      "name": "fire2_expand3",
+      "op": "conv2d",
+      "output": "fire2_expand3",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        32,
+        8,
+        8
+      ],
+      "parameters": {
+        "bias": 19,
+        "weight": 18
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 20
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 0
+      },
+      "inputs": [
+        "fire2_expand3"
+      ],
+      "name": "fire2_expand3_relu",
+      "op": "relu",
+      "output": "fire2_expand3_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        32,
+        8,
+        8
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "axis": 0
+      },
+      "inputs": [
+        "fire2_expand1_relu",
+        "fire2_expand3_relu"
+      ],
+      "name": "cat_1",
+      "op": "concat",
+      "output": "cat_1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        64,
+        8,
+        8
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {},
+      "inputs": [
+        "cat_1"
+      ],
+      "name": "global_pool",
+      "op": "global_avg_pool2d",
+      "output": "global_pool",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        64,
+        1,
+        1
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {},
+      "inputs": [
+        "global_pool"
+      ],
+      "name": "flatten",
+      "op": "flatten",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        64
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": [
+        "flatten"
+      ],
+      "name": "classifier",
+      "op": "linear",
+      "output": "classifier",
+      "output_dtype": "int32",
+      "output_shape": [
+        10
+      ],
+      "parameters": {
+        "bias": 22,
+        "weight": 21
+      }
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [
+      10
+    ],
+    "tensor": "classifier"
+  },
+  "parameter_tensors": [
+    {
+      "count": 648,
+      "dtype": "int8",
+      "id": 0,
+      "name": "stem.weight",
+      "shape": [
+        24,
+        3,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "stem.bias",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "stem.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 288,
+      "dtype": "int8",
+      "id": 3,
+      "name": "fire1.squeeze.weight",
+      "shape": [
+        12,
+        24,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 12,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "fire1.squeeze.bias",
+      "shape": [
+        12
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "fire1.squeeze.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 288,
+      "dtype": "int8",
+      "id": 6,
+      "name": "fire1.expand1.weight",
+      "shape": [
+        24,
+        12,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "fire1.expand1.bias",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "fire1.expand1.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 2592,
+      "dtype": "int8",
+      "id": 9,
+      "name": "fire1.expand3.weight",
+      "shape": [
+        24,
+        12,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "fire1.expand3.bias",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 11,
+      "name": "fire1.expand3.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 768,
+      "dtype": "int8",
+      "id": 12,
+      "name": "fire2.squeeze.weight",
+      "shape": [
+        16,
+        48,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 13,
+      "name": "fire2.squeeze.bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 14,
+      "name": "fire2.squeeze.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 512,
+      "dtype": "int8",
+      "id": 15,
+      "name": "fire2.expand1.weight",
+      "shape": [
+        32,
+        16,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 32,
+      "dtype": "int32-le",
+      "id": 16,
+      "name": "fire2.expand1.bias",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 17,
+      "name": "fire2.expand1.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 4608,
+      "dtype": "int8",
+      "id": 18,
+      "name": "fire2.expand3.weight",
+      "shape": [
+        32,
+        16,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 32,
+      "dtype": "int32-le",
+      "id": 19,
+      "name": "fire2.expand3.bias",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 20,
+      "name": "fire2.expand3.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 640,
+      "dtype": "int8",
+      "id": 21,
+      "name": "classifier.weight",
+      "shape": [
+        10,
+        64
+      ]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 22,
+      "name": "classifier.bias",
+      "shape": [
+        10
+      ]
+    }
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

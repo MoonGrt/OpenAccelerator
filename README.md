@@ -5,7 +5,7 @@
 
 OpenAccel is a hardware-acceleration playground with independent
 SystemVerilog, Chisel, and SpinalHDL implementations. It currently provides a
-bit-exact configuration-driven neural-network accelerator and a generation-time configurable,
+bit-exact configuration-driven neural-network accelerator and a configurable,
 joinable systolic-array TPU. Shared files define interfaces, test vectors, and
 transaction-level verification only; one HDL backend never wraps or consumes
 another backend's generated RTL.
@@ -15,15 +15,15 @@ another backend's generated RTL.
 - Three independent HDL backends with matching source layouts.
 - A configuration-driven host runtime: network JSON to native backend RTL,
   Verilator static library, stable C API, and one `openaccel-launch` program.
-- Five configuration-driven MNIST regressions, including modern LeNet-5 and a
-  one-layer, two-head TinyTransformer:
-  `Conv6 -> Pool -> Conv16 -> Pool -> FC120 -> FC84 -> FC10`.
+- Ten configuration-driven network regressions over MNIST and CIFAR-10:
+  six CNN/MLP examples and four Transformers ranging from attention-only to a
+  CIFAR-10 convolution/Transformer hybrid.
 - Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
   floating-point model.
-- All five committed models meet their accuracy gates on the complete
-  10,000-image MNIST test set.
+- All ten committed models meet their accuracy gates on their complete
+  10,000-image MNIST or CIFAR-10 test split.
 - Shared Verilator regression comparing every int32 logit and final class
-  against a bit-exact C++ golden model.
+  against the bit-exact NumPy golden model.
 - A cross-backend neural-network operator library with shared bit-exact tests.
 - TPU composed from a configurable grid of configurable systolic-array tiles;
   tiles can execute independently or join into one larger physical array.
@@ -47,7 +47,7 @@ flowchart LR
     C --> LIB
     S --> LIB
     LIB --> RUN["sw/launch.cpp<br/>batch inference"]
-    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["five network regressions"]
+    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["ten network regressions"]
     RUN --> TEST
 ```
 
@@ -72,13 +72,21 @@ OpenAccel/
 │   ├── framework/              # FX export, quantization, golden model and regression
 │   └── launch.cpp              # generic command-line entry point
 ├── tests/
-│   ├── data/MNIST/             # shared repository MNIST IDX files
-│   ├── LeNet5/                 # default network configuration and parameters
-│   ├── TinyMLP/                # LayerNorm and independent Q4 GELU coverage
-│   ├── TinyCNN/                # convolution and mixed pooling coverage
-│   ├── DepthwiseCNN/           # depthwise/pointwise, ReLU6, HardSwish and spatial FC
-│   ├── TinyTransformer/        # patch embedding, attention, residuals and affine norms
-│   └── Unit/                   # opt-in low-level tests
+│   ├── data/MNIST/             # downloaded shared MNIST IDX files
+│   ├── data/CIFAR10/           # downloaded safe RGB binary batches
+│   ├── cnn/                    # convolutional and MLP network regressions
+│   │   ├── LeNet5/             # default network configuration and parameters
+│   │   ├── TinyMLP/            # LayerNorm and independent Q4 GELU coverage
+│   │   ├── TinyCNN/            # convolution and mixed pooling coverage
+│   │   ├── DepthwiseCNN/       # depthwise/pointwise and HardSwish coverage
+│   │   ├── CNN4/               # RGB input, padding and global pooling
+│   │   └── SqueezeNet/         # Fire branches and channel Concat
+│   ├── transformer/
+│   │   ├── TinyTransformer/    # two-head complete Encoder
+│   │   ├── AttentionOnly/      # minimal one-head attention path
+│   │   ├── MicroTransformer/   # narrow complete Encoder
+│   │   └── HybridTransformer/  # CIFAR-10 CNN/Transformer hybrid
+│   └── unit/                   # opt-in low-level tests
 │       ├── operators/          # full operator Verilator driver
 │       ├── systolic_array/     # tiled-array/TPU Verilator driver
 │       ├── matmul_engine/      # blocked network matrix-engine regression
@@ -108,7 +116,7 @@ support backpressure; equal scores select the lowest class index.
 
 See [the LeNet-5 interface contract](docs/LENET5_INTERFACE.md),
 [runtime contract](docs/RUNTIME.md), and
-[LeNet-5 test guide](tests/LeNet5/README.md) for stream ordering,
+[LeNet-5 test guide](tests/cnn/LeNet5/README.md) for stream ordering,
 configuration, quantization, training, and parameter formats.
 
 ## TPU
@@ -155,7 +163,7 @@ make operators-all TOOL=mill
 `OperatorTestTop` exists only for regression. Accelerator tops instantiate
 the library components they need; no generated RTL crosses backend boundaries.
 
-## TinyTransformer
+## Transformer examples
 
 `TinyTransformer` is a static, batch-one MNIST Encoder used to exercise DAG
 graphs and Transformer arithmetic end to end. It maps 28×28 input into sixteen
@@ -163,6 +171,11 @@ graphs and Transformer arithmetic end to end. It maps 28×28 input into sixteen
 block, token mean, and a ten-class linear head. Linear, QKᵀ and probability×V
 operations are tiled onto the selected backend's `MatMulEngine`; the default
 physical engine is 4×4 with a maximum K block of 32.
+
+`AttentionOnly` removes the FFN to isolate self-attention, `MicroTransformer`
+uses a complete single-head 8-wide Encoder, and `HybridTransformer` combines a
+CIFAR-10 convolution stem with a two-head Encoder. All four lower to ordinary
+schema-v2 DAG nodes rather than a dimension-specific Transformer top.
 
 See [the Transformer implementation contract](docs/TRANSFORMER.md) for graph,
 quantization, matrix tiling and test details.
@@ -186,7 +199,7 @@ make cnn_verilog_defconfig
 # or: make cnn_spinal_defconfig
 
 make menuconfig              # optional interactive changes
-make                         # default: build and run tests/LeNet5
+make                         # default: build and run tests/cnn/LeNet5
 make rtl                     # validate network.json and generate native RTL
 make build                   # build libopenaccel.a and openaccel-launch
 make run WAVE=n              # run ten bit-exact LeNet-5 samples
@@ -200,9 +213,14 @@ make run DESIGN=cnn BACKEND=chisel TOOL=mill WAVE=n
 make run DESIGN=cnn BACKEND=spinal TOOL=sbt WAVE=n
 make run DESIGN=cnn MODEL=TinyMLP BACKEND=verilog WAVE=n
 make run DESIGN=cnn MODEL=TinyCNN BACKEND=chisel TOOL=mill WAVE=n
+make run DESIGN=cnn MODEL=CNN4 BACKEND=verilog WAVE=n
+make run DESIGN=cnn MODEL=SqueezeNet BACKEND=spinal TOOL=mill WAVE=n
 make run DESIGN=cnn MODEL=TinyTransformer BACKEND=spinal TOOL=mill WAVE=n
-make networks BACKEND=verilog WAVE=n       # five models, one backend
-make networks-all TOOL=mill WAVE=n         # five models, all backends
+make run DESIGN=cnn MODEL=AttentionOnly BACKEND=verilog WAVE=n
+make run DESIGN=cnn MODEL=MicroTransformer BACKEND=chisel TOOL=mill WAVE=n
+make run DESIGN=cnn MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
+make networks BACKEND=verilog WAVE=n       # ten models, one backend
+make networks-all TOOL=mill WAVE=n         # ten models, all backends
 
 make run DESIGN=tpu BACKEND=spinal TOOL=mill \
   TPU_TILE_M=4 TPU_TILE_N=4 TPU_GRID_M=2 TPU_GRID_N=3 TPU_MAX_K=32 WAVE=n
@@ -225,7 +243,9 @@ make run BACKEND=verilog DESIGN=cnn WAVE=y
 make wave
 ```
 
-The generated CNN runtime writes `tests/<MODEL>/build/OpenAccelNetwork.vcd`;
+The generated runtime writes the trace below the selected categorized model
+directory, for example `tests/cnn/LeNet5/build/OpenAccelNetwork.vcd` or
+`tests/transformer/TinyTransformer/build/OpenAccelNetwork.vcd`;
 the TPU writes `hw/build/wave/<backend>/TPU.vcd`. The top-level `wave` target
 runs the selected simulation and then opens its trace with GTKWave.
 
@@ -241,21 +261,37 @@ its own directory:
 | TinyMLP | 97.63% | 97.61% |
 | TinyCNN | 98.50% | 98.41% |
 | DepthwiseCNN | 97.85% | 97.81% |
+| CNN4 | 55.68% | 55.67% |
+| SqueezeNet | 46.23% | 44.30% |
 | TinyTransformer | 95.07% | 93.92% |
+| AttentionOnly | 94.25% | 88.18% |
+| MicroTransformer | 95.16% | 94.65% |
+| HybridTransformer | 46.52% | 43.76% |
 
 ```bash
-python3 -m pip install -r tests/LeNet5/requirements.txt
-make -C tests/LeNet5 train
-make -C tests/LeNet5 config
-make -C tests/LeNet5 export
-make -C tests/LeNet5 verify
+python3 -m pip install -r tests/cnn/LeNet5/requirements.txt
+make -C tests/cnn/LeNet5 train
+make -C tests/cnn/LeNet5 config
+make -C tests/cnn/LeNet5 export
+make -C tests/cnn/LeNet5 verify
 ```
 
 `config` traces the PyTorch model with FX and writes deterministic
 `network.json`; `export` binds quantized parameters to that network SHA.
 Ordinary `make`/`make run` never performs either operation and fails before
-RTL generation if configuration, manifest, parameters, or MNIST data are
+RTL generation if configuration, manifest, parameters, or selected dataset are
 missing.
+
+MNIST and CIFAR-10 are intentionally not stored in Git. Install the exact,
+SHA-256-verified versions used by the regressions before the first run:
+
+```bash
+python3 tests/data/download.py all
+```
+
+The download URLs, dataset versions, archive hashes, and installed-file hashes
+are recorded in `tests/data/datasets.json`. Use `--verify-only` to check an
+existing installation without network access.
 
 The minimal test under `hw/common` is intentionally isolated. It can be run
 only with `make -C hw/common run`; root and `hw/Makefile` targets do not invoke
@@ -277,8 +313,8 @@ make clean-all
 
 `clean` removes normal RTL, Verilator, waveform, and software-report outputs.
 `clean-all` additionally removes Mill, sbt, Chisel, and SpinalHDL intermediate
-directories. Neither target deletes the MNIST IDX files or committed model
-parameters.
+directories. Neither target deletes downloaded MNIST/CIFAR-10 data or committed
+model parameters.
 
 ## License
 
