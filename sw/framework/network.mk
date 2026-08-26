@@ -1,11 +1,14 @@
 # Shared software workflow for test networks. The including Makefile sets accuracy gates.
 OPENACCEL_HOME ?= $(abspath ../../..)
 -include $(OPENACCEL_HOME)/.config
+
 PYTHON ?= python3
 BACKEND ?= auto
 TOOL ?= $(if $(CONFIG_SBT),sbt,mill)
 WAVE ?= $(CONFIG_WAVE)
+NETWORK_MAPPING ?= auto
 MODEL_DIR := $(CURDIR)
+NETWORK_KIND ?= $(notdir $(abspath $(MODEL_DIR)/..))
 NETWORK := $(MODEL_DIR)/network.json
 PARAMS := $(MODEL_DIR)/params
 DATASET ?= MNIST
@@ -13,7 +16,7 @@ DATA_ROOT := $(OPENACCEL_HOME)/tests/data/$(DATASET)
 BUILD := $(MODEL_DIR)/build
 INPUT := $(BUILD)/inputs.i8
 EXPECTED := $(BUILD)/expected.bin
-RUN_KEY := $(BACKEND)-$(TOOL)-$(if $(filter y,$(WAVE)),trace,notrace)
+RUN_KEY := $(BACKEND)-$(TOOL)-$(NETWORK_MAPPING)-$(if $(filter y,$(WAVE)),trace,notrace)
 ACTUAL := $(BUILD)/actual-$(RUN_KEY).bin
 WAVE_FILE := $(if $(filter y,$(WAVE)),$(BUILD)/OpenAccelNetwork.vcd,)
 PARAMETER_FILES := params/float_model.npz params/parameters.bin params/manifest.json
@@ -21,6 +24,7 @@ NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
 NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
 TRAIN_EPOCHS ?= 20
+
 ifeq ($(DATASET),MNIST)
 DATA_FILES := $(DATA_ROOT)/t10k-images.idx3-ubyte \
   $(DATA_ROOT)/t10k-labels.idx1-ubyte
@@ -30,6 +34,7 @@ else
 $(error Unsupported DATASET=$(DATASET); use MNIST or CIFAR10)
 endif
 RUNTIME_ARGS := BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) \
+  NETWORK_KIND=$(NETWORK_KIND) NETWORK_MAPPING=$(NETWORK_MAPPING) \
   NETWORK=$(NETWORK) PARAMS=$(PARAMS) \
   NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) \
   NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)

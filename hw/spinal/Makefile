@@ -3,11 +3,11 @@ OPENACCEL_HOME ?= $(abspath ../..)
 TOOL ?= mill
 WAVE ?= $(CONFIG_WAVE)
 DESIGN ?= cnn
-TPU_TILE_M ?= $(if $(CONFIG_TPU_TILE_M),$(CONFIG_TPU_TILE_M),4)
-TPU_TILE_N ?= $(if $(CONFIG_TPU_TILE_N),$(CONFIG_TPU_TILE_N),4)
-TPU_GRID_M ?= $(if $(CONFIG_TPU_GRID_M),$(CONFIG_TPU_GRID_M),2)
-TPU_GRID_N ?= $(if $(CONFIG_TPU_GRID_N),$(CONFIG_TPU_GRID_N),2)
-TPU_MAX_K ?= $(if $(CONFIG_TPU_MAX_K),$(CONFIG_TPU_MAX_K),32)
+TPU_TILE_M ?= 4
+TPU_TILE_N ?= 4
+TPU_GRID_M ?= 2
+TPU_GRID_N ?= 2
+TPU_MAX_K ?= 32
 BUILD := ../build
 RTL_ROOT := $(BUILD)/rtl/spinal
 WAVE_DIR := $(BUILD)/wave/spinal
@@ -21,7 +21,7 @@ NETWORK_ARRAY_MAX_K ?= 32
 ifeq ($(DESIGN),tpu)
 TOP := TPU
 GENERATOR := accel.TPUGen
-DRIVER := $(OPENACCEL_HOME)/tests/unit/systolic_array/systolic_array_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/systolic_array/systolic_array_main.cpp
 SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
 GENERATOR_ARGS := $(TPU_TILE_M) $(TPU_TILE_N) $(TPU_GRID_M) $(TPU_GRID_N) $(TPU_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
@@ -35,12 +35,12 @@ SHAPE_KEY := fixed
 GENERATOR_ARGS :=
 DRIVER_FLAGS :=
 SCALA_SOURCES := src/main/scala/accel/cnn.scala
-else ifeq ($(DESIGN),network)
+else ifeq ($(DESIGN),network-generic)
 ifeq ($(strip $(NETWORK_HASH)),)
-$(error NETWORK_HASH is required for DESIGN=network)
+$(error NETWORK_HASH is required for DESIGN=network-generic)
 endif
 ifeq ($(strip $(NETWORK_IR)),)
-$(error NETWORK_IR is required for DESIGN=network)
+$(error NETWORK_IR is required for DESIGN=network-generic)
 endif
 TOP := OpenAccelNetwork
 GENERATOR := accel.OpenAccelNetworkGen
@@ -53,10 +53,29 @@ SCALA_SOURCES := src/main/scala/accel/network.scala \
   src/main/scala/compute/array/MatMulEngine.scala \
   src/main/scala/compute/array/SystolicArray.scala \
   vsrc/accel/network.sv
+else ifneq ($(filter $(DESIGN),network-structural network-shared),)
+ifeq ($(strip $(NETWORK_HASH)),)
+$(error NETWORK_HASH is required for $(DESIGN))
+endif
+ifeq ($(strip $(NETWORK_IR)),)
+$(error NETWORK_IR is required for $(DESIGN))
+endif
+TOP := OpenAccelNetwork
+GENERATOR := accel.OpenAccelCnnStructureGen
+DRIVER :=
+SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
+CNN_MAPPING := $(patsubst network-%,%,$(DESIGN))
+GENERATOR_ARGS := $(abspath $(NETWORK_IR)) $(CURDIR) $(CNN_MAPPING) \
+  $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
+DRIVER_FLAGS :=
+SCALA_SOURCES := src/main/scala/accel/CnnStructure.scala \
+  src/main/scala/compute/array/MatMulEngine.scala \
+  src/main/scala/compute/array/SystolicArray.scala \
+  scripts/emit_cnn.py vsrc/accel/CnnNodeEngine.sv
 else ifeq ($(DESIGN),matmul-engine)
 TOP := MatMulEngine
 GENERATOR := compute.array.MatMulEngineGen
-DRIVER := $(OPENACCEL_HOME)/tests/unit/matmul_engine/matmul_engine_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/matmul_engine/matmul_engine_main.cpp
 SHAPE_KEY := m$(NETWORK_ARRAY_M)n$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)
 GENERATOR_ARGS := $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DNETWORK_ARRAY_M=$(NETWORK_ARRAY_M) -DNETWORK_ARRAY_N=$(NETWORK_ARRAY_N) -DNETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)"
@@ -65,7 +84,7 @@ SCALA_SOURCES := src/main/scala/compute/array/MatMulEngine.scala \
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
 GENERATOR := operators.OperatorTestTopGen
-DRIVER := $(OPENACCEL_HOME)/tests/unit/operators/operators_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/operators/operators_main.cpp
 SHAPE_KEY := fixed
 GENERATOR_ARGS :=
 DRIVER_FLAGS :=
@@ -87,11 +106,11 @@ SCALA_SOURCES := src/main/scala/operators/OperatorTestTop.scala \
   src/main/scala/operators/tensor/LayoutConvert.scala \
   src/main/scala/operators/norm/LayerNorm.scala
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network, matmul-engine, or operators)
+$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network-generic, network-structural, network-shared, matmul-engine, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
-RTL := $(if $(filter network,$(DESIGN)),$(RTL_DIR)/$(TOP).sv,$(RTL_DIR)/$(TOP).v)
+RTL := $(if $(filter network-%,$(DESIGN)),$(RTL_DIR)/$(TOP).sv,$(RTL_DIR)/$(TOP).v)
 GEN_STAMP := $(RTL_DIR)/.$(TOOL).stamp
 TRACE_MODE := $(if $(filter y,$(WAVE)),trace,notrace)
 CACHE_DIR := $(BUILD)/verilated/spinal/$(DESIGN)/$(SHAPE_KEY)/$(TRACE_MODE)
@@ -103,7 +122,7 @@ TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
 
 rtl: $(GEN_STAMP)
 
-$(GEN_STAMP): $(SCALA_SOURCES) $(if $(filter network,$(DESIGN)),$(NETWORK_IR)) build.sbt build.mill project/build.properties Makefile
+$(GEN_STAMP): $(SCALA_SOURCES) $(if $(filter network-%,$(DESIGN)),$(NETWORK_IR)) build.sbt build.mill project/build.properties Makefile
 	@rm -rf $(RTL_DIR)
 	@mkdir -p $(RTL_DIR)
 	@if [ "$(TOOL)" = sbt ]; then \

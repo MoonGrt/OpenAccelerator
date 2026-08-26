@@ -1,40 +1,6 @@
 mainmenu "OpenAccel Configuration Menu"
 
-choice
-  prompt "Accelerator design"
-  default CNN
-config CNN
-  bool "LeNet5 CNN"
-config TPU
-  bool "Joinable configurable-grid multi-array TPU"
-endchoice
-
-menu "TPU Physical Configuration"
-depends on TPU
-config TPU_GRID_M
-  int "Systolic-array tile grid rows"
-  range 1 4
-  default 2
-config TPU_GRID_N
-  int "Systolic-array tile grid columns"
-  range 1 4
-  default 2
-config TPU_TILE_M
-  int "Rows per systolic-array tile"
-  range 1 8
-  default 4
-config TPU_TILE_N
-  int "Columns per systolic-array tile"
-  range 1 8
-  default 4
-config TPU_MAX_K
-  int "Maximum reduction depth"
-  range 1 32
-  default 32
-endmenu
-
 menu "Network Matrix Engine"
-depends on CNN
 config NETWORK_ARRAY_M
   int "Systolic-array rows"
   range 1 8
@@ -48,6 +14,15 @@ config NETWORK_ARRAY_MAX_K
   range 1 64
   default 32
 endmenu
+
+choice
+  prompt "CNN network mapping"
+  default NETWORK_MAPPING_STRUCTURAL
+config NETWORK_MAPPING_STRUCTURAL
+  bool "Dedicated structural dataflow"
+config NETWORK_MAPPING_SHARED
+  bool "Shared operator engines"
+endchoice
 
 choice
   prompt "HDL backend"

@@ -26,6 +26,13 @@ from ir import (  # noqa: E402
     compile_network,
     gelu_q4_lut,
     softmax_q7_lut,
+    write_ir,
+)
+from structure import (  # noqa: E402
+    FAMILIES,
+    STRUCTURE_ABI_VERSION,
+    compile_structure,
+    write_structure,
 )
 
 
@@ -189,6 +196,76 @@ def main():
     for config in configs:
         check_ir(config)
 
+    cnn_configs = configs[:6]
+    for config in cnn_configs:
+        ir = compile_network(config)
+        structural = compile_structure(ir, "structural")
+        shared = compile_structure(ir, "shared")
+        assert structural["structure_abi_version"] == STRUCTURE_ABI_VERSION == 1
+        assert len(structural["nodes"]) == len(ir["nodes"])
+        assert not structural["shared_engines"]
+        assert len({node["instance"] for node in structural["nodes"]}) == len(ir["nodes"])
+        assert all(node["instance"].startswith(f"u_n{node['index']:02d}_")
+                   for node in structural["nodes"])
+        expected_families = {
+            FAMILIES[node["op"]] for node in ir["nodes"]
+            if FAMILIES[node["op"]] != "view"
+        }
+        assert {engine["family"] for engine in shared["shared_engines"]} == expected_families
+        assert len(shared["shared_engines"]) == len(expected_families)
+        for buffer in structural["buffers"]:
+            assert buffer["read_ports"] == max(1, len(buffer["readers"]))
+
+    squeeze_structure = compile_structure(
+        compile_network(configs_by_name["SqueezeNet"]), "structural"
+    )
+    assert any(len(buffer["readers"]) > 1 for buffer in squeeze_structure["buffers"])
+    assert any(buffer["read_ports"] > 1 for buffer in squeeze_structure["buffers"])
+    try:
+        compile_structure(compile_network(configs_by_name["LeNet5"]), "generic")
+    except ValueError as error:
+        assert "unsupported CNN mapping" in str(error)
+    else:
+        raise AssertionError("CNN generic mapping unexpectedly accepted")
+
+    # All three backend-owned emitters must lower the same structure without
+    # falling back to the descriptor package/global node interpreter.
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        squeeze_ir = compile_network(configs_by_name["SqueezeNet"])
+        squeeze_ir["network_array"] = {"rows": 4, "cols": 4, "max_k": 32}
+        ir_path = directory / "network_ir.json"
+        write_ir(ir_path, squeeze_ir)
+        for mapping in ("structural", "shared"):
+            structure_path = directory / "network_structure.json"
+            write_structure(
+                structure_path,
+                compile_structure(squeeze_ir, mapping),
+            )
+            for backend in ("verilog", "chisel", "spinal"):
+                output = directory / f"{backend}-{mapping}.sv"
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(REPOSITORY_ROOT / f"hw/{backend}/scripts/emit_cnn.py"),
+                        "--ir", str(ir_path),
+                        "--structure", str(structure_path),
+                        "--output", str(output),
+                    ],
+                    check=True,
+                )
+                rtl = output.read_text()
+                assert "OpenAccelDescriptorPkg" not in rtl
+                assert "node_index" not in rtl
+                assert ".USE_MATMUL(1)" in rtl
+                assert ".ARRAY_M(4)" in rtl and ".ARRAY_N(4)" in rtl
+                if mapping == "structural":
+                    assert rtl.count("OpenAccelCnnNode #") == len(squeeze_ir["nodes"])
+                    assert "u_n00_" in rtl
+                else:
+                    assert "u_shared_convolution" in rtl
+                    assert "u_shared_activation" in rtl
+
     cnn4 = configs_by_name["CNN4"]
     padded_convolution = next(
         node for node in cnn4["nodes"] if node["op"] == "conv2d"
@@ -295,7 +372,8 @@ def main():
 
     print(
         "schema-v2 compiler tests: PASS "
-        f"({len(operations)} opcodes, DAG/lifetime/manifest rejection, v1 lowering)"
+        f"({len(operations)} opcodes, CNN structural/shared mapping, "
+        "DAG/lifetime/manifest rejection, v1 lowering)"
     )
 
 

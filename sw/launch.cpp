@@ -9,51 +9,51 @@
 
 namespace {
 
-struct Options {
-  std::string network;
-  std::string parameters;
-  std::string input;
-  std::string output;
-  std::string wave;
-};
+  struct Options {
+    std::string network;
+    std::string parameters;
+    std::string input;
+    std::string output;
+    std::string wave;
+  };
 
-bool parse_options(int argc, char **argv, Options *options) {
-  for (int index = 1; index < argc; ++index) {
-    const std::string option = argv[index];
-    if (index + 1 >= argc) return false;
-    const std::string value = argv[++index];
-    if (option == "--network") options->network = value;
-    else if (option == "--params") options->parameters = value;
-    else if (option == "--input") options->input = value;
-    else if (option == "--output") options->output = value;
-    else if (option == "--wave") options->wave = value;
-    else return false;
+  bool parse_options(int argc, char **argv, Options *options) {
+    for (int index = 1; index < argc; ++index) {
+      const std::string option = argv[index];
+      if (index + 1 >= argc) return false;
+      const std::string value = argv[++index];
+      if (option == "--network") options->network = value;
+      else if (option == "--params") options->parameters = value;
+      else if (option == "--input") options->input = value;
+      else if (option == "--output") options->output = value;
+      else if (option == "--wave") options->wave = value;
+      else return false;
+    }
+    return !options->network.empty() && !options->parameters.empty() &&
+          !options->input.empty() && !options->output.empty();
   }
-  return !options->network.empty() && !options->parameters.empty() &&
-         !options->input.empty() && !options->output.empty();
-}
 
-bool load_input(const std::string &path, std::vector<int8_t> *contents) {
-  std::ifstream input(path, std::ios::binary | std::ios::ate);
-  if (!input) return false;
-  const std::streamsize size = input.tellg();
-  if (size < 0) return false;
-  input.seekg(0);
-  contents->resize(static_cast<size_t>(size));
-  return size == 0 || static_cast<bool>(input.read(
-      reinterpret_cast<char *>(contents->data()), size));
-}
+  bool load_input(const std::string &path, std::vector<int8_t> *contents) {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input) return false;
+    const std::streamsize size = input.tellg();
+    if (size < 0) return false;
+    input.seekg(0);
+    contents->resize(static_cast<size_t>(size));
+    return size == 0 || static_cast<bool>(input.read(
+        reinterpret_cast<char *>(contents->data()), size));
+  }
 
-void write_u16(std::ofstream &output, uint16_t value) {
-  const char bytes[2] = {static_cast<char>(value), static_cast<char>(value >> 8)};
-  output.write(bytes, sizeof(bytes));
-}
+  void write_u16(std::ofstream &output, uint16_t value) {
+    const char bytes[2] = {static_cast<char>(value), static_cast<char>(value >> 8)};
+    output.write(bytes, sizeof(bytes));
+  }
 
-void write_u32(std::ofstream &output, uint32_t value) {
-  const char bytes[4] = {static_cast<char>(value), static_cast<char>(value >> 8),
-                         static_cast<char>(value >> 16), static_cast<char>(value >> 24)};
-  output.write(bytes, sizeof(bytes));
-}
+  void write_u32(std::ofstream &output, uint32_t value) {
+    const char bytes[4] = {static_cast<char>(value), static_cast<char>(value >> 8),
+                          static_cast<char>(value >> 16), static_cast<char>(value >> 24)};
+    output.write(bytes, sizeof(bytes));
+  }
 
 }  // namespace
 

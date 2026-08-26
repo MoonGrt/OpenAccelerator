@@ -2,8 +2,8 @@
 
 This document defines the bit-exact behavior shared by the independent
 SystemVerilog, Chisel, and SpinalHDL operator implementations.  These blocks
-do not define an external bus protocol and do not depend on the CNN or TPU
-top-level implementations.
+do not define an external bus protocol and do not depend on the network or
+standalone tiled-array top-level implementations.
 
 ## Numeric conventions
 

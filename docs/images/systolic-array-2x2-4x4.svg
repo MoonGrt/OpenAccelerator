@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
-  <title id="title">2 by 2 tiled TPU with 4 by 4 systolic arrays</title>
-  <desc id="desc">Four 4 by 4 systolic-array tiles form one joined 8 by 8 TPU. Matrix A moves from left to right and matrix B moves from top to bottom.</desc>
+  <title id="title">2 by 2 grid of 4 by 4 systolic arrays</title>
+  <desc id="desc">Four 4 by 4 systolic-array tiles join into one continuous 8 by 8 array. Matrix A moves from left to right and matrix B moves from top to bottom.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#f8fbff"/>
@@ -60,7 +60,7 @@
   </defs>
 
   <rect width="1200" height="820" rx="20" fill="url(#background)"/>
-  <text x="48" y="54" class="title">TPU: 2×2 Tile Grid, 4×4 PEs per Tile</text>
+  <text x="48" y="54" class="title">2×2 Systolic-Array Grid, 4×4 PEs per Tile</text>
   <text x="48" y="84" class="subtitle">Four independent 4×4 systolic arrays can join into one continuous 8×8 output-stationary array.</text>
 
   <rect x="155" y="125" width="945" height="605" class="outer"/>

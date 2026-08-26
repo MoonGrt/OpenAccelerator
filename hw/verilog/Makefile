@@ -2,11 +2,11 @@ OPENACCEL_HOME ?= $(abspath ../..)
 -include $(OPENACCEL_HOME)/.config
 WAVE ?= $(CONFIG_WAVE)
 DESIGN ?= cnn
-TPU_TILE_M ?= $(if $(CONFIG_TPU_TILE_M),$(CONFIG_TPU_TILE_M),4)
-TPU_TILE_N ?= $(if $(CONFIG_TPU_TILE_N),$(CONFIG_TPU_TILE_N),4)
-TPU_GRID_M ?= $(if $(CONFIG_TPU_GRID_M),$(CONFIG_TPU_GRID_M),2)
-TPU_GRID_N ?= $(if $(CONFIG_TPU_GRID_N),$(CONFIG_TPU_GRID_N),2)
-TPU_MAX_K ?= $(if $(CONFIG_TPU_MAX_K),$(CONFIG_TPU_MAX_K),32)
+TPU_TILE_M ?= 4
+TPU_TILE_N ?= 4
+TPU_GRID_M ?= 2
+TPU_GRID_N ?= 2
+TPU_MAX_K ?= 32
 BUILD := ../build
 RTL_ROOT := $(BUILD)/rtl/verilog
 ALL_RTL_SOURCES := $(shell find vsrc -type f -name '*.sv' | sort)
@@ -19,7 +19,7 @@ NETWORK_ARRAY_MAX_K ?= 32
 
 ifeq ($(DESIGN),tpu)
 TOP := TPU
-DRIVER := $(OPENACCEL_HOME)/tests/unit/systolic_array/systolic_array_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/systolic_array/systolic_array_main.cpp
 SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
 VERILATOR_PARAMS := -GTILE_M=$(TPU_TILE_M) -GTILE_N=$(TPU_TILE_N) -GGRID_M=$(TPU_GRID_M) -GGRID_N=$(TPU_GRID_N) -GMAX_K=$(TPU_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
@@ -38,12 +38,12 @@ RTL_SOURCES := vsrc/accel/cnn.sv \
   vsrc/misc/StreamMap.sv \
   vsrc/operators/cnn/Fullconnect.sv \
   vsrc/operators/cnn/Pool.sv
-else ifeq ($(DESIGN),network)
+else ifeq ($(DESIGN),network-generic)
 ifeq ($(strip $(NETWORK_HASH)),)
-$(error NETWORK_HASH is required for DESIGN=network)
+$(error NETWORK_HASH is required for DESIGN=network-generic)
 endif
 ifeq ($(strip $(NETWORK_IR)),)
-$(error NETWORK_IR is required for DESIGN=network)
+$(error NETWORK_IR is required for DESIGN=network-generic)
 endif
 TOP := OpenAccelNetwork
 DRIVER :=
@@ -53,9 +53,26 @@ DRIVER_FLAGS :=
 RTL_SOURCES := vsrc/accel/network.sv \
   vsrc/compute/array/MatMulEngine.sv \
   vsrc/compute/array/SystolicArray.sv
+else ifneq ($(filter $(DESIGN),network-structural network-shared),)
+ifeq ($(strip $(NETWORK_HASH)),)
+$(error NETWORK_HASH is required for $(DESIGN))
+endif
+ifeq ($(strip $(NETWORK_IR)),)
+$(error NETWORK_IR is required for $(DESIGN))
+endif
+TOP := OpenAccelNetwork
+DRIVER :=
+SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
+VERILATOR_PARAMS :=
+DRIVER_FLAGS :=
+CNN_MAPPING := $(patsubst network-%,%,$(DESIGN))
+NETWORK_STRUCTURE := $(dir $(NETWORK_IR))/network_structure.json
+RTL_SOURCES := vsrc/accel/CnnNodeEngine.sv \
+  vsrc/compute/array/MatMulEngine.sv \
+  vsrc/compute/array/SystolicArray.sv
 else ifeq ($(DESIGN),matmul-engine)
 TOP := MatMulEngine
-DRIVER := $(OPENACCEL_HOME)/tests/unit/matmul_engine/matmul_engine_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/matmul_engine/matmul_engine_main.cpp
 SHAPE_KEY := m$(NETWORK_ARRAY_M)n$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)
 VERILATOR_PARAMS := -GROWS=$(NETWORK_ARRAY_M) -GCOLS=$(NETWORK_ARRAY_N) -GMAX_K=$(NETWORK_ARRAY_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DNETWORK_ARRAY_M=$(NETWORK_ARRAY_M) -DNETWORK_ARRAY_N=$(NETWORK_ARRAY_N) -DNETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)"
@@ -63,7 +80,7 @@ RTL_SOURCES := vsrc/compute/array/MatMulEngine.sv \
   vsrc/compute/array/SystolicArray.sv
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
-DRIVER := $(OPENACCEL_HOME)/tests/unit/operators/operators_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/operators/operators_main.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
@@ -85,7 +102,7 @@ RTL_SOURCES := vsrc/operators/OperatorTestTop.sv \
   vsrc/operators/tensor/LayoutConvert.sv \
   vsrc/operators/norm/LayerNorm.sv
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network, matmul-engine, or operators)
+$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network-generic, network-structural, network-shared, matmul-engine, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
@@ -97,13 +114,21 @@ SIM := $(OBJ)/V$(TOP)
 TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
 TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
 
-ifeq ($(DESIGN),network)
+ifeq ($(DESIGN),network-generic)
 DESCRIPTOR := $(RTL_DIR)/OpenAccelDescriptorPkg.sv
 rtl: $(DESCRIPTOR) $(RTL_FILES)
 
 $(DESCRIPTOR): $(NETWORK_IR) scripts/emit_network.py
 	@mkdir -p $(dir $@)
 	python3 scripts/emit_network.py --ir $(NETWORK_IR) --output $@
+else ifneq ($(filter $(DESIGN),network-structural network-shared),)
+CNN_TOP := $(RTL_DIR)/OpenAccelNetwork.sv
+RTL_FILES += $(CNN_TOP)
+rtl: $(CNN_TOP) $(filter-out $(CNN_TOP),$(RTL_FILES))
+
+$(CNN_TOP): $(NETWORK_IR) $(NETWORK_STRUCTURE) scripts/emit_cnn.py
+	@mkdir -p $(dir $@)
+	python3 scripts/emit_cnn.py --ir $(NETWORK_IR) --structure $(NETWORK_STRUCTURE) --output $@
 else
 rtl: $(RTL_FILES)
 endif

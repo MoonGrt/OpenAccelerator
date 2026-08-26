@@ -11,9 +11,13 @@ deployment support.
 ```text
 PyTorch model --FX/ShapeProp--> network.json
                                   |
-                    schema validation + scheduling metadata
+                         schema validation + IR
                                   |
-             SystemVerilog | Chisel | SpinalHDL native source
+                +-----------------+------------------+
+                |                                    |
+      CNN structural/shared graph         Transformer DAG executor
+                |                                    |
+             SystemVerilog | Chisel | SpinalHDL backend RTL
                                   |
                               Verilator
                                   |
@@ -46,14 +50,21 @@ the tanh approximation with nearest-away rounding. It is independent of the
 HardSwish datapath. ReLU6 uses Q4 threshold 96, LeakyReLU uses 13/128, and
 HardSwish uses the Q4 half-interval 48.
 
-`network.json` contains no backend selection. `BACKEND=verilog|chisel|spinal`
+`network.json` contains no backend or mapping selection.
+`BACKEND=verilog|chisel|spinal`
 chooses an independent emitter; `auto` follows `.config`. Chisel and
 SpinalHDL support `TOOL=mill|sbt`.
 
+The six CNN examples accept `NETWORK_MAPPING=structural|shared`. Structural is
+the Kconfig default and gives every network node a stable component instance.
+Shared preserves the static tensor/dependency graph but arbitrates ready nodes
+onto one engine per operator family. Transformer examples always use the DAG
+executor (`generic`) and reject CNN mappings.
+
 Generated RTL is cached below
-`hw/build/rtl/<backend>/network/<tool>/<network-key>/`. `network-key` includes
-the first 16 hexadecimal characters of the canonical network SHA-256, IR ABI,
-and network matrix-engine shape; generated
+`hw/build/rtl/<backend>/network-<mapping>/<tool>/<network-key>/`.
+`network-key` includes the first 16 hexadecimal characters of the canonical
+network SHA-256, IR ABI, mapping ABI and network matrix-engine shape; generated
 metadata and runtime validation retain the complete 64-character digest.
 Keeping the Scala tool in this path prevents Mill and sbt output from
 overwriting or reusing one another.

@@ -29,7 +29,7 @@
   </defs>
 
   <rect width="1600" height="1000" fill="url(#bg)"/>
-  <text x="70" y="65" class="title">Two-Level Configurable Tile-Grid TPU</text>
+  <text x="70" y="65" class="title">Two-Level Configurable Systolic-Array Grid</text>
   <text x="70" y="100" class="subtitle">TILE_M×TILE_N PEs per tile • GRID_M×GRID_N tiles • default 4×4 tile, 2×2 grid shown</text>
 
   <rect x="55" y="140" width="270" height="750" class="panel"/>

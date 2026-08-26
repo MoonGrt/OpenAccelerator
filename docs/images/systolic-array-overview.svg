@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
-  <title id="title">OpenAccel configurable tiled TPU</title>
+  <title id="title">OpenAccel configurable tiled systolic array</title>
   <desc id="desc">A configurable grid of systolic-array tiles can run independent matrix multiplications or join through A and B boundary links as one larger array.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
@@ -26,7 +26,7 @@
   </defs>
 
   <rect width="1200" height="520" rx="18" fill="url(#background)"/>
-  <text x="42" y="48" class="heading">Two-level configurable tiled TPU</text>
+  <text x="42" y="48" class="heading">Two-level configurable systolic-array grid</text>
   <text x="42" y="76" class="subheading">generation time: tile size + grid size • runtime: active M, N, K</text>
 
   <g transform="translate(35 125)">

@@ -5,8 +5,8 @@
 
 OpenAccel is a hardware-acceleration playground with independent
 SystemVerilog, Chisel, and SpinalHDL implementations. It currently provides a
-bit-exact configuration-driven neural-network accelerator and a configurable,
-joinable systolic-array TPU. Shared files define interfaces, test vectors, and
+bit-exact configuration-driven neural-network accelerator and reusable,
+joinable systolic-array components. Shared files define interfaces, test vectors, and
 transaction-level verification only; one HDL backend never wraps or consumes
 another backend's generated RTL.
 
@@ -15,6 +15,9 @@ another backend's generated RTL.
 - Three independent HDL backends with matching source layouts.
 - A configuration-driven host runtime: network JSON to native backend RTL,
   Verilator static library, stable C API, and one `openaccel-launch` program.
+- Two static CNN mappings: dedicated per-node component dataflow (default), or
+  deterministic per-family shared engines. Transformer graphs retain the DAG
+  executor because attention requires branching and tensor transforms.
 - Ten configuration-driven network regressions over MNIST and CIFAR-10:
   six CNN/MLP examples and four Transformers ranging from attention-only to a
   CIFAR-10 convolution/Transformer hybrid.
@@ -25,18 +28,18 @@ another backend's generated RTL.
 - Shared Verilator regression comparing every int32 logit and final class
   against the bit-exact NumPy golden model.
 - A cross-backend neural-network operator library with shared bit-exact tests.
-- TPU composed from a configurable grid of configurable systolic-array tiles;
+- A configurable grid of systolic-array tiles for component-level regression;
   tiles can execute independently or join into one larger physical array.
-- OpenGPU-style Kconfig flow with `menuconfig`, defconfigs, Mill/sbt selection,
+- Kconfig flow with default and interactive configuration, Mill/sbt selection,
   backend override, waveform generation, and incremental simulation builds.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    CFG["Kconfig / Make"] --> V["SystemVerilog<br/>CNN + TPU"]
-    CFG --> C["Chisel<br/>CNN + TPU"]
-    CFG --> S["SpinalHDL<br/>CNN + TPU"]
+    CFG["Kconfig / Make"] --> V["SystemVerilog<br/>network accelerator"]
+    CFG --> C["Chisel<br/>network accelerator"]
+    CFG --> S["SpinalHDL<br/>network accelerator"]
 
     SPEC["Common interfaces<br/>and test vectors"] -. contract .-> V
     SPEC -. contract .-> C
@@ -59,10 +62,9 @@ uses another backend's source code or generated RTL.
 
 ```text
 OpenAccel/
-├── configs/                    # CNN backend defconfigs
-├── docs/                       # LeNet-5 and TPU interface specifications
+├── docs/                       # network and systolic-array specifications
 ├── hw/
-│   ├── common/                 # isolated minimal C++ operator smoke test
+│   ├── common/                 # backend-neutral component testbenches
 │   ├── verilog/                # independent SystemVerilog implementation
 │   ├── chisel/                 # independent Chisel implementation
 │   └── spinal/                 # independent SpinalHDL implementation
@@ -86,12 +88,10 @@ OpenAccel/
 │   │   ├── AttentionOnly/      # minimal one-head attention path
 │   │   ├── MicroTransformer/   # narrow complete Encoder
 │   │   └── HybridTransformer/  # CIFAR-10 CNN/Transformer hybrid
-│   └── unit/                   # opt-in low-level tests
-│       ├── operators/          # full operator Verilator driver
-│       ├── systolic_array/     # tiled-array/TPU Verilator driver
-│       ├── matmul_engine/      # blocked network matrix-engine regression
+│   └── unit/                   # compiler and software-runtime tests
 │       ├── transformer_ops/    # fixed-point Transformer arithmetic vectors
-│       └── compiler/           # schema/IR/DAG rejection and lifetime tests
+│       ├── compiler/           # schema/IR/DAG rejection and lifetime tests
+│       └── dag_runtime/        # minimal generated-DAG runtime regression
 ├── scripts/                    # build/configuration integration
 └── tools/                      # Kconfig and fixdep sources
 ```
@@ -119,20 +119,21 @@ See [the LeNet-5 interface contract](docs/LENET5_INTERFACE.md),
 [LeNet-5 test guide](tests/cnn/LeNet5/README.md) for stream ordering,
 configuration, quantization, training, and parameter formats.
 
-## TPU
+## Joinable systolic array
 
-The TPU has two generation-time configuration levels:
+The standalone component regression has two generation-time configuration
+levels:
 
-- `TPU_TILE_M` / `TPU_TILE_N`: PE dimensions of each systolic-array tile.
-- `TPU_GRID_M` / `TPU_GRID_N`: physical tile-grid dimensions.
-- `TPU_MAX_K`: maximum runtime reduction depth.
+- `ARRAY_TILE_M` / `ARRAY_TILE_N`: PE dimensions of each tile.
+- `ARRAY_GRID_M` / `ARRAY_GRID_N`: physical tile-grid dimensions.
+- `ARRAY_MAX_K`: maximum runtime reduction depth.
 
 Each lane can run an independent matrix multiplication. Lane 0 can instead
 join the full tile grid into one continuous output-stationary array. Runtime
 configuration selects active `M`, `N`, and `K` within the generated physical
-limits. See [the TPU interface contract](docs/TPU_INTERFACE.md).
+limits. See [the systolic-array interface contract](docs/SYSTOLIC_ARRAY_INTERFACE.md).
 
-![Configurable tiled TPU](docs/images/tpu-overview.svg)
+![Configurable tiled systolic array](docs/images/systolic-array-overview.svg)
 
 ## Neural-network operator library
 
@@ -151,7 +152,7 @@ Each HDL backend independently provides the same reusable building blocks:
 
 The exact integer arithmetic and stream rules are defined in
 [the operator contract](docs/OPERATOR_INTERFACE.md). Test the selected backend
-or all three implementations without changing the configured CNN/TPU design:
+or all three implementations without changing the configured network:
 
 ```bash
 make operators BACKEND=verilog
@@ -191,14 +192,10 @@ quantization, matrix tiling and test details.
 
 ## Configure and build
 
-Select a checked-in CNN configuration:
+Configure the project interactively, then build or run a network:
 
 ```bash
-make cnn_verilog_defconfig
-# or: make cnn_chisel_defconfig
-# or: make cnn_spinal_defconfig
-
-make menuconfig              # optional interactive changes
+make menuconfig
 make                         # default: build and run tests/cnn/LeNet5
 make rtl                     # validate network.json and generate native RTL
 make build                   # build libopenaccel.a and openaccel-launch
@@ -208,46 +205,59 @@ make run WAVE=n              # run ten bit-exact LeNet-5 samples
 The command line can temporarily override `.config`:
 
 ```bash
-make run DESIGN=cnn BACKEND=verilog WAVE=n
-make run DESIGN=cnn BACKEND=chisel TOOL=mill WAVE=n
-make run DESIGN=cnn BACKEND=spinal TOOL=sbt WAVE=n
-make run DESIGN=cnn MODEL=TinyMLP BACKEND=verilog WAVE=n
-make run DESIGN=cnn MODEL=TinyCNN BACKEND=chisel TOOL=mill WAVE=n
-make run DESIGN=cnn MODEL=CNN4 BACKEND=verilog WAVE=n
-make run DESIGN=cnn MODEL=SqueezeNet BACKEND=spinal TOOL=mill WAVE=n
-make run DESIGN=cnn MODEL=TinyTransformer BACKEND=spinal TOOL=mill WAVE=n
-make run DESIGN=cnn MODEL=AttentionOnly BACKEND=verilog WAVE=n
-make run DESIGN=cnn MODEL=MicroTransformer BACKEND=chisel TOOL=mill WAVE=n
-make run DESIGN=cnn MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
+make run BACKEND=verilog WAVE=n
+make run BACKEND=chisel TOOL=mill WAVE=n
+make run BACKEND=spinal TOOL=sbt WAVE=n
+make run MODEL=TinyMLP BACKEND=verilog WAVE=n
+make run MODEL=TinyCNN BACKEND=chisel TOOL=mill WAVE=n
+make run MODEL=CNN4 BACKEND=verilog WAVE=n
+make run MODEL=SqueezeNet BACKEND=spinal TOOL=mill WAVE=n
+make run MODEL=TinyCNN BACKEND=verilog \
+  NETWORK_MAPPING=shared WAVE=n
+make run MODEL=TinyTransformer BACKEND=spinal TOOL=mill WAVE=n
+make run MODEL=AttentionOnly BACKEND=verilog WAVE=n
+make run MODEL=MicroTransformer BACKEND=chisel TOOL=mill WAVE=n
+make run MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
 make networks BACKEND=verilog WAVE=n       # ten models, one backend
 make networks-all TOOL=mill WAVE=n         # ten models, all backends
 
-make run DESIGN=tpu BACKEND=spinal TOOL=mill \
-  TPU_TILE_M=4 TPU_TILE_N=4 TPU_GRID_M=2 TPU_GRID_N=3 TPU_MAX_K=32 WAVE=n
+make -C hw/common systolic-array BACKEND=spinal TOOL=mill \
+  ARRAY_TILE_M=4 ARRAY_TILE_N=4 ARRAY_GRID_M=2 ARRAY_GRID_N=3 \
+  ARRAY_MAX_K=32 WAVE=n
 ```
 
 For configured networks, the build cache is keyed by backend, Scala tool, the
-first 16 characters of the canonical network SHA-256, IR ABI, matrix-array
-shape (`NETWORK_ARRAY_M/N/MAX_K`), and trace mode. The complete
+first 16 characters of the canonical network SHA-256, IR ABI, CNN mapping and
+mapping ABI, matrix-array shape (`NETWORK_ARRAY_M/N/MAX_K`), and trace mode. The complete
 digest remains embedded for runtime validation. Parameter-only updates are
-checked at launch time and do not rebuild RTL. TPU outputs remain separated by
-backend, tile/grid shape, and trace mode. Repeating an unchanged `make run`
+checked at launch time and do not rebuild RTL. Standalone array-component
+builds remain separated by backend, tile/grid shape, and trace mode. Repeating an unchanged `make run`
 reuses generated RTL and the Verilator static library.
+
+For the six models under `tests/cnn`, `NETWORK_MAPPING=structural` generates a
+stable instance for every node (`u_n00_*`, `u_n01_*`, ...), tensor buffers and
+static dependency wiring. `NETWORK_MAPPING=shared` preserves the same graph
+and buffers but creates at most one engine for each operator family, using the
+lowest ready node ID for deterministic arbitration. Neither mode emits the
+generic descriptor package or a global `node_index` opcode loop. `auto` reads
+the Kconfig choice and defaults to `structural`; Transformer models always use
+`generic`.
 
 ## Waveforms
 
 Enable `Generate VCD waveform` in `menuconfig`, or override it directly:
 
 ```bash
-make run BACKEND=verilog DESIGN=cnn WAVE=y
+make run BACKEND=verilog WAVE=y
 make wave
 ```
 
 The generated runtime writes the trace below the selected categorized model
 directory, for example `tests/cnn/LeNet5/build/OpenAccelNetwork.vcd` or
 `tests/transformer/TinyTransformer/build/OpenAccelNetwork.vcd`;
-the TPU writes `hw/build/wave/<backend>/TPU.vcd`. The top-level `wave` target
-runs the selected simulation and then opens its trace with GTKWave.
+the component-level array regression writes its trace under
+`hw/build/wave/<backend>/`. The top-level `wave` target runs the selected
+network simulation and then opens its trace with GTKWave.
 
 ## Software model
 

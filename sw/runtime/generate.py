@@ -16,6 +16,7 @@ from config import (
     validate_network,
 )
 from ir import IR_ABI_VERSION, compile_network, write_ir
+from structure import STRUCTURE_ABI_VERSION, compile_structure, write_structure
 
 
 def quote(value: str) -> str:
@@ -29,6 +30,12 @@ def main() -> int:
     parser.add_argument("--array-m", type=int, default=4)
     parser.add_argument("--array-n", type=int, default=4)
     parser.add_argument("--array-max-k", type=int, default=32)
+    parser.add_argument(
+        "--mapping", choices=("generic", "structural", "shared"), default="generic"
+    )
+    parser.add_argument(
+        "--network-kind", choices=("cnn", "transformer"), default="transformer"
+    )
     args = parser.parse_args()
     try:
         config = validate_network(load_json(args.network))
@@ -51,9 +58,21 @@ def main() -> int:
         "cols": args.array_n,
         "max_k": args.array_max_k,
     }
+    if args.network_kind == "cnn" and args.mapping == "generic":
+        parser.error("CNN networks require structural or shared mapping")
+    if args.network_kind == "transformer" and args.mapping != "generic":
+        parser.error("Transformer networks require generic mapping")
+    ir["network_kind"] = args.network_kind
+    ir["network_mapping"] = args.mapping
     input_count = math.prod(config["input"]["shape"])
     args.output.mkdir(parents=True, exist_ok=True)
     write_ir(args.output / "network_ir.json", ir)
+    if args.network_kind == "cnn":
+        try:
+            structure = compile_structure(ir, args.mapping)
+        except ValueError as error:
+            parser.error(str(error))
+        write_structure(args.output / "network_structure.json", structure)
     header = [
         "#ifndef OPENACCEL_GENERATED_NETWORK_METADATA_H",
         "#define OPENACCEL_GENERATED_NETWORK_METADATA_H",
@@ -67,6 +86,8 @@ def main() -> int:
         "static const size_t OA_INFER_TIMEOUT_CYCLES = "
         f"{max(10000, ir['workload_cycles_scalar'] * 8)}u;",
         f"static const unsigned OA_IR_ABI_VERSION = {IR_ABI_VERSION}u;",
+        f"static const unsigned OA_STRUCTURE_ABI_VERSION = {STRUCTURE_ABI_VERSION}u;",
+        f'static const char OA_NETWORK_MAPPING[] = "{args.mapping}";',
         f"static const unsigned OA_NETWORK_ARRAY_M = {args.array_m}u;",
         f"static const unsigned OA_NETWORK_ARRAY_N = {args.array_n}u;",
         f"static const unsigned OA_NETWORK_ARRAY_MAX_K = {args.array_max_k}u;",
@@ -93,7 +114,8 @@ def main() -> int:
         f"NETWORK_SHORT_SHA := {digest[:16]}\n"
         f"NETWORK_INPUT_COUNT := {input_count}\n"
         f"NETWORK_SCORE_COUNT := {config['output']['classes']}\n"
-        f"IR_ABI_VERSION := {IR_ABI_VERSION}\n",
+        f"IR_ABI_VERSION := {IR_ABI_VERSION}\n"
+        f"STRUCTURE_ABI_VERSION := {STRUCTURE_ABI_VERSION}\n",
         encoding="utf-8",
     )
     print(digest)
