@@ -17,8 +17,8 @@ WAVE_FILE ?=
 NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
 NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
-IR_ABI_VERSION := 3
-STRUCTURE_ABI_VERSION := 1
+IR_ABI_VERSION := 4
+STRUCTURE_ABI_VERSION := 2
 
 ifeq ($(BACKEND),auto)
   ifeq ($(CONFIG_CHISEL),y)
@@ -86,9 +86,18 @@ LAUNCH := $(BIN_DIR)/openaccel-launch
 VERILATOR_ROOT := $(shell verilator --getenv VERILATOR_ROOT)
 VERILATOR_INCLUDE := $(VERILATOR_ROOT)/include
 TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
-VERILATOR_WARNINGS := -Wall -Wno-fatal -Wno-UNUSED -Wno-WIDTH \
-  -Wno-DECLFILENAME -Wno-BLKSEQ -Wno-PINCONNECTEMPTY -Wno-TIMESCALEMOD
-VERILATOR_WARNINGS += -Wno-UNSIGNED
+ifeq ($(HDL_BACKEND),chisel)
+# CIRCT aggregates modules, widens arithmetic before explicit truncation, and
+# emits empty connections for the deliberately disabled systolic boundaries.
+# Keep these generated-code exemptions local to the Chisel backend.
+VERILATOR_WARNINGS := -Wall -Wno-DECLFILENAME -Wno-WIDTH -Wno-UNUSED -Wno-PINCONNECTEMPTY
+else ifeq ($(HDL_BACKEND),spinal)
+# SpinalHDL retains widened intermediates and enum debug strings in generated
+# RTL. Every warning outside these generated-code classes remains fatal.
+VERILATOR_WARNINGS := -Wall -Wno-WIDTH -Wno-UNUSED
+else
+VERILATOR_WARNINGS := -Wall
+endif
 TRACE_OBJECT := $(if $(filter y,$(WAVE)),$(OBJ)/verilated_vcd_c.o,)
 BACKEND_SOURCES := $(shell find $(OPENACCEL_HOME)/hw/$(HDL_BACKEND) -type f \
   \( -name '*.sv' -o -name '*.scala' -o -name '*.py' -o -name 'Makefile' -o -name 'build.sbt' -o -name 'build.mill' \) \

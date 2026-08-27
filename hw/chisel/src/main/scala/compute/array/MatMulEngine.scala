@@ -32,6 +32,8 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Module {
   val outputCount = RegInit(0.U(16.W))
   val aMemory = Mem(rows * maxK, SInt(8.W))
   val bMemory = Mem(maxK * cols, SInt(8.W))
+  private val rowIndexWidth = math.max(1, log2Ceil(rows))
+  private val colIndexWidth = math.max(1, log2Ceil(cols))
 
   val legalConfig = io.cfg.bits.m > 0.U && io.cfg.bits.m <= rows.U &&
     io.cfg.bits.n > 0.U && io.cfg.bits.n <= cols.U &&
@@ -44,8 +46,16 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Module {
   io.start.ready := state === sLoad && aCount === activeM * activeK &&
     bCount === activeK * activeN
   io.c.valid := state === sOutput
-  io.c.bits := array.io.result(outputCount / activeN)(outputCount % activeN)
+  val outputRow = (outputCount / activeN)(rowIndexWidth - 1, 0)
+  val outputColumn = (outputCount % activeN)(colIndexWidth - 1, 0)
+  io.c.bits := array.io.result(outputRow)(outputColumn)
   array.io.clear := state === sClear
+  // Boundary export is disabled for this internal array, but retaining the
+  // tied-off connections prevents an ambiguous empty-pin RTL representation.
+  dontTouch(array.io.aRight)
+  dontTouch(array.io.aValidRight)
+  dontTouch(array.io.bBottom)
+  dontTouch(array.io.bValidBottom)
 
   for (row <- 0 until rows) {
     val valid = state === sRun && row.U < activeM && cycle >= row.U &&

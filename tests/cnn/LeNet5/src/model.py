@@ -5,7 +5,6 @@ MODEL_NAME = "LeNet5"
 
 
 def build_model():
-    import torch
     from torch import nn
 
     class LeNet5(nn.Module):

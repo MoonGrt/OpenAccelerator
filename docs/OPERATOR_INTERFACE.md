@@ -14,6 +14,10 @@ standalone tiled-array top-level implementations.
 
 ## Primitive operators
 
+The public module names are `Mac`, `DotProduct`, `Requantize`, and the other
+UpperCamelCase names listed in [COMPONENTS.md](COMPONENTS.md). Historical `NN*`
+names below describe the arithmetic contract rather than additional modules.
+
 ### `NNMac`
 
 `result = acc + lhs * rhs`, where `lhs` and `rhs` are `int8` and `acc` and
@@ -54,16 +58,22 @@ quantized representation of three.  Signed division truncates toward zero;
 `p=0` produces zero.  This definition makes the operation independent of a
 hard-coded tensor scale.
 
-The hardware-friendly GELU approximation uses the same clipped-linear form
-`x * clamp(x + p, 0, 2*p) / (2*p)`, with `p` representing two instead of
-three.  It approximates the Gaussian-CDF gate over `[-2, 2]`; it is explicitly
-not a bit-exact implementation of floating-point `erf`/`tanh` GELU.
+Mode 5 is retained only for compatibility with the small legacy `Activation`
+cell. New generated networks use `ActivationLut`: mode 0 is canonical Q4
+GELU, mode 1 is Q0.7 Sigmoid, mode 2 is signed Q0.7 Tanh, and mode 3 is Q4
+SiLU. The 256-entry tables and nearest-away rounding are part of IR ABI v4;
+GELU does not reuse the HardSwish formula.
 
 ## Pooling
 
 `NNPool2x2` consumes four signed int8 values.  `mode=0` selects maximum;
 `mode=1` selects arithmetic mean.  Average pooling sums in int32 and signed
 division by four truncates toward zero.
+
+`PoolingEngine` is the tensor-memory core for arbitrary generation-time
+kernel, stride and symmetric padding. It supports max and signed
+nearest-away average pooling, emits one row-major write per result, and
+pulses `done` after the final write.
 
 ## Elementwise
 
@@ -106,13 +116,19 @@ signed int32 bias:
 Packed activation and weight vectors place tap zero in bits `[7:0]`.  Each
 MAC step wraps to signed int32, matching `NNMac`.
 
+`ConvolutionEngine` generalizes these cells to standard, grouped, depthwise
+and pointwise convolution. Kernel size, stride, padding, dilation and groups
+are generation-time parameters. Its read addresses select CHW activations,
+OIHW weights and per-output-channel biases; padded taps drive address zero but
+are masked from the accumulator. Results are written in CHW row-major order.
+
 ## Pool and normalization streams
 
 `NNGlobalAveragePool(ELEMENTS)` consumes exactly `ELEMENTS` signed int8
 values and emits their signed arithmetic mean.  Division truncates toward
 zero and the output remains stable under backpressure.
 
-`NNLayerNorm(ELEMENTS, OUTPUT_SCALE)` buffers one vector.  It computes:
+`LayerNorm(ELEMENTS, OUTPUT_SCALE)` buffers one vector. It computes:
 
 ```text
 mean     = sum(x) / ELEMENTS
@@ -125,6 +141,11 @@ All divisions truncate toward zero.  This is an integer LayerNorm without
 affine gamma/beta; a following multiply/add and `NNRequantize` can implement
 the affine transform explicitly.
 
+`AffineLayerNorm` applies Q6 gamma and Q4 beta. `BatchNorm` is inference-only
+integer affine normalization using an int32 multiplier, int32 bias and an
+explicit right shift. `Softmax` subtracts each row maximum, uses the canonical
+Q0.15 exponential LUT and emits Q0.7 values in `[0, 127]`.
+
 ## Tensor plumbing
 
 - `NNStreamFIFO(DEPTH)` is a signed int8 ready/valid FIFO.
@@ -135,10 +156,22 @@ the affine transform explicitly.
 - `NNLayoutConvert(CHANNELS, HEIGHT, WIDTH, CHW_TO_HWC)` buffers one tensor and
   converts between planar CHW and interleaved HWC order.  Its output is stable
   under backpressure.
+- `Pad2D`, `Slice`, rank-1-to-4 `Permute`, and `ResizeNearest2D` buffer one
+  complete static tensor and preserve output payload while stalled.
+- `ElementwiseEngine` provides saturating Add/Maximum/Minimum and explicitly
+  requantized Multiply. `ReduceEngine` provides sum/mean/max; `ArgMax` keeps
+  the first index on ties.
+- `TensorBuffer` is single-write/multi-read storage with a transaction-valid
+  marker. `ParameterStore` keeps one implicit load counter per parameter ID.
+- `SkidBuffer`, `StreamFork`, and `StreamArbiter` are backpressure-safe;
+  arbitration is deterministic lowest-port-first.
 
 ## Regression top
 
-`OperatorTestTop` is verification-only and is not an accelerator integration
-dependency.  It exposes fixed small instances of every operator to the shared
-Verilator driver.  Run one backend with `make operators BACKEND=<backend>` or
-all independent implementations with `make operators-all`.
+`OperatorTestTop` is a verification-only aggregate and is not an accelerator
+integration dependency. It wires the primitive, CNN, normalization, tensor,
+and memory/stream family tops to the shared Verilator driver. The remaining
+public components receive independent elaboration/lint plus component-network
+coverage. Run one backend with `make operators BACKEND=<backend>`, one block
+with `make component COMPONENT=<name>`, or all implementations with
+`make components-all`.

@@ -6,6 +6,7 @@ import mill.scalalib._
 
 object chisel extends SbtModule {
   def scalaVersion = "2.13.12"
+  override def scalacOptions = Seq("-language:reflectiveCalls")
   override def moduleDir = super.moduleDir / os.up
   override def mvnDeps = Seq(
     mvn"org.chipsalliance::chisel:6.6.0",

@@ -3,7 +3,7 @@ package compute.primitive
 import spinal.core._
 
 /** Power-of-two requantization with selectable signed/unsigned saturation. */
-class NNRequantize extends Component {
+class Requantize extends Component {
   val io = new Bundle {
     val value = in SInt(32 bits)
     val shift = in UInt(6 bits)

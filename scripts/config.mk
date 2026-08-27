@@ -30,13 +30,13 @@ help:
 	@echo "OpenAccel targets:"
 	@echo "  menuconfig                configure the project"
 	@echo "  make / run                 default LeNet5 runtime regression"
-	@echo "  make run MODEL=TinyCNN     run one configured network"
+	@echo "  make run MODEL=DepthwiseCNN  run one configured network"
 	@echo "  NETWORK_MAPPING=structural|shared  select CNN mapping"
-	@echo "  make networks              run all ten networks on one backend"
+	@echo "  make networks              run all five networks on one backend"
 	@echo "  make networks-all          run all networks on all three backends"
 	@echo "  build / rtl / verilate / wave"
-	@echo "  legacy-cnn BACKEND=<backend>  fixed LeNet5 top regression"
 	@echo "  operators BACKEND=<backend> / operators-all"
+	@echo "  unit / components / format / format-check / lint / check"
 	@echo "  clean / clean-all / distclean"
 
 distclean: clean-all

@@ -3,7 +3,7 @@ package operators.cnn
 import spinal.core._
 
 /** Standard convolution dot product for one output pixel/channel. */
-class NNConv2D(inChannels: Int = 1, kernelSize: Int = 3) extends Component {
+class Conv2D(inChannels: Int = 1, kernelSize: Int = 3) extends Component {
   private val taps = inChannels * kernelSize * kernelSize
   val io = new Bundle {
     val inputData = in Bits(taps * 8 bits)
@@ -11,13 +11,13 @@ class NNConv2D(inChannels: Int = 1, kernelSize: Int = 3) extends Component {
     val bias = in SInt(32 bits)
     val result = out SInt(32 bits)
   }
-  val dot = new NNConvDot(taps)
+  val dot = new ConvDot(taps)
   dot.io.inputData := io.inputData; dot.io.weightData := io.weightData
   dot.io.bias := io.bias; io.result := dot.io.result
 }
 
 /** Shared implementation local to the SpinalHDL backend. */
-class NNConvDot(taps: Int = 9) extends Component {
+class ConvDot(taps: Int = 9) extends Component {
   require(taps >= 1)
   val io = new Bundle {
     val inputData = in Bits(taps * 8 bits)

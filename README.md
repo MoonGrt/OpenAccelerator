@@ -18,12 +18,11 @@ another backend's generated RTL.
 - Two static CNN mappings: dedicated per-node component dataflow (default), or
   deterministic per-family shared engines. Transformer graphs retain the DAG
   executor because attention requires branching and tensor transforms.
-- Ten configuration-driven network regressions over MNIST and CIFAR-10:
-  six CNN/MLP examples and four Transformers ranging from attention-only to a
-  CIFAR-10 convolution/Transformer hybrid.
+- Five configuration-driven network regressions over MNIST and CIFAR-10:
+  three CNN examples and two complete Transformer examples.
 - Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
   floating-point model.
-- All ten committed models meet their accuracy gates on their complete
+- All five committed models meet their accuracy gates on their complete
   10,000-image MNIST or CIFAR-10 test split.
 - Shared Verilator regression comparing every int32 logit and final class
   against the bit-exact NumPy golden model.
@@ -50,7 +49,7 @@ flowchart LR
     C --> LIB
     S --> LIB
     LIB --> RUN["sw/launch.cpp<br/>batch inference"]
-    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["ten network regressions"]
+    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["five network regressions"]
     RUN --> TEST
 ```
 
@@ -76,32 +75,29 @@ OpenAccel/
 ├── tests/
 │   ├── data/MNIST/             # downloaded shared MNIST IDX files
 │   ├── data/CIFAR10/           # downloaded safe RGB binary batches
-│   ├── cnn/                    # convolutional and MLP network regressions
+│   ├── cnn/                    # convolutional network regressions
 │   │   ├── LeNet5/             # default network configuration and parameters
-│   │   ├── TinyMLP/            # LayerNorm and independent Q4 GELU coverage
-│   │   ├── TinyCNN/            # convolution and mixed pooling coverage
 │   │   ├── DepthwiseCNN/       # depthwise/pointwise and HardSwish coverage
-│   │   ├── CNN4/               # RGB input, padding and global pooling
 │   │   └── SqueezeNet/         # Fire branches and channel Concat
 │   ├── transformer/
 │   │   ├── TinyTransformer/    # two-head complete Encoder
-│   │   ├── AttentionOnly/      # minimal one-head attention path
-│   │   ├── MicroTransformer/   # narrow complete Encoder
 │   │   └── HybridTransformer/  # CIFAR-10 CNN/Transformer hybrid
 │   └── unit/                   # compiler and software-runtime tests
 │       ├── transformer_ops/    # fixed-point Transformer arithmetic vectors
 │       ├── compiler/           # schema/IR/DAG rejection and lifetime tests
-│       └── dag_runtime/        # minimal generated-DAG runtime regression
+│       ├── dag_runtime/        # minimal generated-DAG runtime regression
+│       └── component_network/  # ABI-v4 all-opcode generated-network fixture
 ├── scripts/                    # build/configuration integration
 └── tools/                      # Kconfig and fixdep sources
 ```
 
 ## LeNet-5
 
-The common hardware top is `LeNet5`. Parameters are streamed once and retained
-across images. For every image, the accelerator emits ten signed int32 logits
-in class order, followed by the winning class. Score and class interfaces both
-support backpressure; equal scores select the lowest class index.
+LeNet5 is the default schema-v2 network mapped to `OpenAccelNetwork`.
+Parameters are streamed once and retained across images. For every image, the
+accelerator emits ten signed int32 logits in class order, followed by the
+winning class. Score and class interfaces both support backpressure; equal
+scores select the lowest class index.
 
 ![LeNet-5 CNN data flow](docs/images/cnn-overview.svg)
 
@@ -114,8 +110,7 @@ support backpressure; equal scores select the lowest class index.
   -> FC 84->10
 ```
 
-See [the LeNet-5 interface contract](docs/LENET5_INTERFACE.md),
-[runtime contract](docs/RUNTIME.md), and
+See the [runtime contract](docs/RUNTIME.md) and
 [LeNet-5 test guide](tests/cnn/LeNet5/README.md) for stream ordering,
 configuration, quantization, training, and parameter formats.
 
@@ -150,6 +145,12 @@ Each HDL backend independently provides the same reusable building blocks:
 | Transformer | blocked MatMul, row Softmax Q0.7, reshape/permute, residual Add and axis mean |
 | Flow control | parameterized ready/valid FIFO and backpressure-safe tensor streams |
 
+The expanded public library also includes group/dilated convolution, arbitrary
+static pooling, BatchNorm, affine LayerNorm, canonical activation LUTs,
+sum/mean/max reduction, ArgMax, Pad/Slice/Permute/nearest resize, transaction
+buffers, skid buffers, stream fork and deterministic arbitration. See the
+[component index and standalone examples](docs/COMPONENTS.md).
+
 The exact integer arithmetic and stream rules are defined in
 [the operator contract](docs/OPERATOR_INTERFACE.md). Test the selected backend
 or all three implementations without changing the configured network:
@@ -159,6 +160,9 @@ make operators BACKEND=verilog
 make operators BACKEND=chisel TOOL=mill
 make operators BACKEND=spinal TOOL=sbt
 make operators-all TOOL=mill
+make component COMPONENT=Softmax BACKEND=chisel TOOL=mill
+make components BACKEND=verilog
+make components-all TOOL=mill
 ```
 
 `OperatorTestTop` exists only for regression. Accelerator tops instantiate
@@ -173,10 +177,10 @@ block, token mean, and a ten-class linear head. Linear, QKᵀ and probability×V
 operations are tiled onto the selected backend's `MatMulEngine`; the default
 physical engine is 4×4 with a maximum K block of 32.
 
-`AttentionOnly` removes the FFN to isolate self-attention, `MicroTransformer`
-uses a complete single-head 8-wide Encoder, and `HybridTransformer` combines a
-CIFAR-10 convolution stem with a two-head Encoder. All four lower to ordinary
-schema-v2 DAG nodes rather than a dimension-specific Transformer top.
+`HybridTransformer` combines a CIFAR-10 convolution stem with a two-head
+Encoder. Both examples lower to ordinary schema-v2 DAG nodes rather than a
+dimension-specific Transformer top. Narrow operator variants are covered by
+unit tests instead of duplicate trained models.
 
 See [the Transformer implementation contract](docs/TRANSFORMER.md) for graph,
 quantization, matrix tiling and test details.
@@ -208,18 +212,14 @@ The command line can temporarily override `.config`:
 make run BACKEND=verilog WAVE=n
 make run BACKEND=chisel TOOL=mill WAVE=n
 make run BACKEND=spinal TOOL=sbt WAVE=n
-make run MODEL=TinyMLP BACKEND=verilog WAVE=n
-make run MODEL=TinyCNN BACKEND=chisel TOOL=mill WAVE=n
-make run MODEL=CNN4 BACKEND=verilog WAVE=n
+make run MODEL=DepthwiseCNN BACKEND=chisel TOOL=mill WAVE=n
 make run MODEL=SqueezeNet BACKEND=spinal TOOL=mill WAVE=n
-make run MODEL=TinyCNN BACKEND=verilog \
+make run MODEL=LeNet5 BACKEND=verilog \
   NETWORK_MAPPING=shared WAVE=n
 make run MODEL=TinyTransformer BACKEND=spinal TOOL=mill WAVE=n
-make run MODEL=AttentionOnly BACKEND=verilog WAVE=n
-make run MODEL=MicroTransformer BACKEND=chisel TOOL=mill WAVE=n
 make run MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
-make networks BACKEND=verilog WAVE=n       # ten models, one backend
-make networks-all TOOL=mill WAVE=n         # ten models, all backends
+make networks BACKEND=verilog WAVE=n       # five models, one backend
+make networks-all TOOL=mill WAVE=n         # five models, all backends
 
 make -C hw/common systolic-array BACKEND=spinal TOOL=mill \
   ARRAY_TILE_M=4 ARRAY_TILE_N=4 ARRAY_GRID_M=2 ARRAY_GRID_N=3 \
@@ -234,7 +234,7 @@ checked at launch time and do not rebuild RTL. Standalone array-component
 builds remain separated by backend, tile/grid shape, and trace mode. Repeating an unchanged `make run`
 reuses generated RTL and the Verilator static library.
 
-For the six models under `tests/cnn`, `NETWORK_MAPPING=structural` generates a
+For the three models under `tests/cnn`, `NETWORK_MAPPING=structural` generates a
 stable instance for every node (`u_n00_*`, `u_n01_*`, ...), tensor buffers and
 static dependency wiring. `NETWORK_MAPPING=shared` preserves the same graph
 and buffers but creates at most one engine for each operator family, using the
@@ -268,14 +268,9 @@ its own directory:
 | Model | Floating point | Fixed point |
 | --- | ---: | ---: |
 | LeNet5 | 98.97% | 98.96% |
-| TinyMLP | 97.63% | 97.61% |
-| TinyCNN | 98.50% | 98.41% |
 | DepthwiseCNN | 97.85% | 97.81% |
-| CNN4 | 55.68% | 55.67% |
 | SqueezeNet | 46.23% | 44.30% |
 | TinyTransformer | 95.07% | 93.92% |
-| AttentionOnly | 94.25% | 88.18% |
-| MicroTransformer | 95.16% | 94.65% |
 | HybridTransformer | 46.52% | 43.76% |
 
 ```bash
@@ -303,16 +298,9 @@ The download URLs, dataset versions, archive hashes, and installed-file hashes
 are recorded in `tests/data/datasets.json`. Use `--verify-only` to check an
 existing installation without network access.
 
-The minimal test under `hw/common` is intentionally isolated. It can be run
-only with `make -C hw/common run`; root and `hw/Makefile` targets do not invoke
-its Makefile.
-
-The former fixed-top Verilator flow remains available only as an explicit
-cross-check:
-
-```bash
-make legacy-cnn BACKEND=verilog WAVE=n
-```
+The component tests under `hw/common` are intentionally opt-in. Run the
+operator regression with `make -C hw/common run`; the repository's default
+network regression does not invoke the `hw/common` Makefile.
 
 ## Cleaning
 

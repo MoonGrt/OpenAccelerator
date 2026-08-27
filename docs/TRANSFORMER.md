@@ -16,7 +16,7 @@ batch-one MNIST Encoder:
 ```
 
 There is no dedicated, dimension-specific Transformer top. The compiler lowers
-the graph to IR v2 descriptors and the generic `OpenAccelNetwork` scheduler
+the graph to IR ABI v4 descriptors and the generic `OpenAccelNetwork` scheduler
 executes the same DAG on every backend.
 
 ## Example portfolio
@@ -24,13 +24,11 @@ executes the same DAG on every backend.
 | Model | Dataset | Encoder | Purpose |
 | --- | --- | --- | --- |
 | TinyTransformer | MNIST | 16-wide, two heads, FFN 32 | Baseline complete Encoder |
-| AttentionOnly | MNIST | 8-wide, one head, no FFN | Isolated attention datapath |
-| MicroTransformer | MNIST | 8-wide, one head, FFN 16 | Narrow complete Encoder |
 | HybridTransformer | CIFAR-10 | Conv stem, 16-wide, two heads | RGB CNN/Transformer composition |
 
-The two narrow MNIST examples use a flattened token readout so spatial patch
-information is retained despite the 8-element token width. TinyTransformer and
-HybridTransformer use token-mean classification.
+TinyTransformer and HybridTransformer use token-mean classification. Narrow
+attention variants were removed from the end-to-end portfolio; their arithmetic
+and graph corner cases remain covered by component and compiler tests.
 
 ## Fixed-point rules
 
@@ -66,8 +64,6 @@ deliberate output stalls. This is below the 4096-cycle scalar-MAC baseline.
 make run MODEL=TinyTransformer BACKEND=verilog WAVE=n
 make run MODEL=TinyTransformer BACKEND=chisel TOOL=mill WAVE=n
 make run MODEL=TinyTransformer BACKEND=spinal TOOL=sbt WAVE=n
-make run MODEL=AttentionOnly BACKEND=verilog WAVE=n
-make run MODEL=MicroTransformer BACKEND=chisel TOOL=mill WAVE=n
 make run MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
 
 make run MODEL=TinyTransformer BACKEND=verilog \

@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Buffered CHW<->HWC layout conversion for a fixed tensor shape. */
-class NNLayoutConvert(
+class LayoutConvert(
     channels: Int = 2,
     height: Int = 2,
     width: Int = 2,
@@ -26,7 +26,7 @@ class NNLayoutConvert(
   val inputIndex = RegInit(0.U(indexWidth.W))
   val outputIndex = RegInit(0.U(indexWidth.W))
   val memory = Reg(Vec(elements, SInt(8.W)))
-  val sourceAddress = if (chwToHwc) {
+  val sourceAddressWide = if (chwToHwc) {
     val channel = outputIndex % channels.U
     val spatialIndex = outputIndex / channels.U
     channel * spatial.U + spatialIndex
@@ -35,6 +35,7 @@ class NNLayoutConvert(
     val spatialIndex = outputIndex % spatial.U
     spatialIndex * channels.U + channel
   }
+  val sourceAddress = sourceAddressWide(indexWidth - 1, 0)
   io.input_ready := !outputState
   io.output_valid := outputState
   io.output_data := memory(sourceAddress)

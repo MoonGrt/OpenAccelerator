@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Fixed-length integer LayerNorm without affine gamma/beta. */
-class NNLayerNorm(elements: Int = 4, outputScale: Int = 32) extends Module {
+class LayerNorm(elements: Int = 4, outputScale: Int = 32) extends Module {
   require(elements >= 1 && outputScale >= 1)
   private val indexWidth = math.max(1, log2Ceil(elements))
   val io = IO(new Bundle {

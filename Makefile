@@ -13,9 +13,8 @@ NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
 NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
 SUPPORTED_BACKENDS := auto verilog chisel spinal
-CNN_MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN CNN4 SqueezeNet
-TRANSFORMER_MODELS := TinyTransformer AttentionOnly MicroTransformer HybridTransformer
-SUPPORTED_MODELS := $(CNN_MODELS) $(TRANSFORMER_MODELS)
+include $(OPENACCEL_HOME)/tests/models.mk
+SUPPORTED_MODELS := $(MODELS)
 GTKWAVE ?= gtkwave
 
 MODEL_GROUP := $(if $(filter $(MODEL),$(TRANSFORMER_MODELS)),transformer,cnn)
@@ -74,8 +73,26 @@ operators-all:
 	  $(MAKE) operators BACKEND=$$backend TOOL=$(TOOL) || exit $$?; \
 	done
 
-legacy-cnn:
-	$(MAKE) -C hw BACKEND=$(BACKEND) DESIGN=cnn TOOL=$(TOOL) WAVE=$(WAVE) run
+unit:
+	$(MAKE) -C tests/unit BACKEND=$(BACKEND) TOOL=$(TOOL) run
+
+components:
+	$(MAKE) -C hw/common BACKEND=$(BACKEND) TOOL=$(TOOL) components
+
+component:
+	@test -n "$(COMPONENT)" || { echo "COMPONENT is required" >&2; exit 2; }
+	$(MAKE) -C hw/common BACKEND=$(BACKEND) TOOL=$(TOOL) COMPONENT=$(COMPONENT) \
+	  COMPONENT_DATA_WIDTH=$(or $(COMPONENT_DATA_WIDTH),8) \
+	  COMPONENT_ACC_WIDTH=$(or $(COMPONENT_ACC_WIDTH),32) component
+
+components-all:
+	@for backend in verilog chisel spinal; do \
+	  $(MAKE) components BACKEND=$$backend TOOL=$(TOOL) || exit $$?; \
+	done
+
+include $(OPENACCEL_HOME)/scripts/quality.mk
+
+check: format-check lint unit
 
 wave:
 	$(MAKE) -C $(MODEL_DIR) $(NETWORK_ARGS) WAVE=y run
@@ -94,4 +111,4 @@ clean-all: clean
 	$(MAKE) -C tools/fixdep clean
 	@echo "All generated and Scala intermediate files have been removed."
 
-.PHONY: build rtl verilate run networks networks-all operators operators-all legacy-cnn wave clean clean-all
+.PHONY: build rtl verilate run networks networks-all operators operators-all unit component components components-all check wave clean clean-all

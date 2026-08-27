@@ -48,15 +48,15 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
   array.io.clear := state === State.clear
 
   for (row <- 0 until rows) {
-    val valid = state === State.run && row < activeM && cycle >= row &&
-      cycle - row < activeK
+    val reached = if (row == 0) True else cycle >= row
+    val valid = state === State.run && row < activeM && reached && cycle - row < activeK
     array.io.aValid(row) := valid
     array.io.aLeft(row) := Mux(valid,
       aMemory.readAsync((row * maxK + cycle - row).resized), S(0, 8 bits))
   }
   for (col <- 0 until cols) {
-    val valid = state === State.run && col < activeN && cycle >= col &&
-      cycle - col < activeK
+    val reached = if (col == 0) True else cycle >= col
+    val valid = state === State.run && col < activeN && reached && cycle - col < activeK
     array.io.bValid(col) := valid
     array.io.bTop(col) := Mux(valid,
       bMemory.readAsync(((cycle - col) * cols + col).resized), S(0, 8 bits))

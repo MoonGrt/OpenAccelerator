@@ -24,38 +24,41 @@ PyTorch model --FX/ShapeProp--> network.json
                    libopenaccel.a + openaccel-launch
 ```
 
-Repository models use schema version 2. It records explicit tensor IDs,
+The runtime accepts schema version 2 only. It records explicit tensor IDs,
 static shape/dtype/quantization, a topologically ordered DAG, parameter tensor
 IDs and int32 logits. Branches, two-input nodes and residual edges are valid;
 validation rejects cycles/future references, duplicate producers, illegal
-broadcasts, shape mismatches and malformed parameter tensors. External schema
-v1 files are converted into the same IR v2 for compilation; their legacy
-multi-file artifacts remain a compatibility input rather than a repository
-model format.
+broadcasts, shape mismatches and malformed parameter tensors. Parameters use
+one aligned `parameters.bin`; split legacy parameter files are not accepted.
 
-The schema recognizes standard/depthwise/pointwise convolution, Identity,
-ReLU, ReLU6, LeakyReLU, HardSwish, integer GELU approximation, 2x2 max/average
-pooling, global average pooling, Flatten, fully connected, integer/affine
-LayerNorm, MatMul, reshape, permute, tensor Add, Softmax and axis mean. IR v2
-records tensor strides, producer/last-use positions and statically reused arena
-offsets, plus an aligned parameter table and workload-derived timeout.
+The schema recognizes standard/group/depthwise/pointwise convolution with
+static stride, padding and dilation; arbitrary static max/average pooling;
+global average pooling; fully connected and MatMul; Identity, ReLU, ReLU6,
+LeakyReLU, HardSwish, GELU, Sigmoid, Tanh and SiLU; integer, affine and
+BatchNorm normalization; Softmax; tensor Add/Multiply/Maximum/Minimum;
+sum/mean/maximum reduction; Flatten, reshape, rank-1-to-4 permute, padding,
+static slicing and integer nearest-neighbor resize. Inference-time Dropout is
+lowered to Identity. IR ABI v4 records tensor strides, producer/last-use
+positions and statically reused arena offsets, plus an aligned parameter table,
+all static operator attributes and a workload-derived timeout.
 
 Linear and MatMul nodes are split into M/N/K blocks using the generated
 `NETWORK_ARRAY_M`, `NETWORK_ARRAY_N`, and `NETWORK_ARRAY_MAX_K` limits. Partial
 K results remain int32 until the final block, where bias and requantization are
 applied. Batched attention heads and non-square edge blocks use the same path.
 
-The canonical GELU is a committed 256-entry signed-int8 Q4 LUT generated from
-the tanh approximation with nearest-away rounding. It is independent of the
-HardSwish datapath. ReLU6 uses Q4 threshold 96, LeakyReLU uses 13/128, and
-HardSwish uses the Q4 half-interval 48.
+GELU and SiLU use canonical signed-int8 Q4 LUTs. Sigmoid emits unsigned Q0.7
+and Tanh emits signed Q0.7. The LUTs are generated once by the compiler and
+embedded into each backend's native descriptor source. They are independent
+of the HardSwish datapath. ReLU6 uses Q4 threshold 96, LeakyReLU uses 13/128,
+and HardSwish uses the Q4 half-interval 48.
 
 `network.json` contains no backend or mapping selection.
 `BACKEND=verilog|chisel|spinal`
 chooses an independent emitter; `auto` follows `.config`. Chisel and
 SpinalHDL support `TOOL=mill|sbt`.
 
-The six CNN examples accept `NETWORK_MAPPING=structural|shared`. Structural is
+The three CNN examples accept `NETWORK_MAPPING=structural|shared`. Structural is
 the Kconfig default and gives every network node a stable component instance.
 Shared preserves the static tensor/dependency graph but arbitrates ready nodes
 onto one engine per operator family. Transformer examples always use the DAG

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lower validated network JSON into backend-neutral static DAG IR v2."""
+"""Lower validated schema-v2 networks into backend-neutral static DAG IR ABI v4."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from pathlib import Path
 
 from config import parameter_tensors, validate_network
 
-
-IR_ABI_VERSION = 3
+IR_ABI_VERSION = 4
 
 OPCODE_NAMES = (
     "conv2d",
@@ -38,6 +37,18 @@ OPCODE_NAMES = (
     "reduce_mean",
     "layer_norm_affine",
     "concat",
+    "batch_norm2d",
+    "sigmoid",
+    "tanh",
+    "silu",
+    "tensor_mul",
+    "tensor_max",
+    "tensor_min",
+    "reduce_sum",
+    "reduce_max",
+    "pad2d",
+    "slice",
+    "resize_nearest2d",
 )
 OPCODES = {name: index + 1 for index, name in enumerate(OPCODE_NAMES)}
 
@@ -47,28 +58,44 @@ def gelu_q4_lut() -> list[int]:
     table = []
     for quantized in range(-128, 128):
         value = quantized / 16
-        gelu = 0.5 * value * (
-            1
-            + math.tanh(
-                math.sqrt(2 / math.pi) * (value + 0.044715 * value**3)
-            )
-        )
+        gelu = 0.5 * value * (1 + math.tanh(math.sqrt(2 / math.pi) * (value + 0.044715 * value**3)))
         scaled = gelu * 16
-        rounded = (
-            math.floor(scaled + 0.5)
-            if scaled >= 0
-            else math.ceil(scaled - 0.5)
-        )
+        rounded = math.floor(scaled + 0.5) if scaled >= 0 else math.ceil(scaled - 0.5)
         table.append(max(-128, min(127, rounded)))
     return table
 
 
 def softmax_q7_lut() -> list[int]:
     """Build exp(-difference / 16) in unsigned Q0.15."""
+    return [int(math.floor(math.exp(-difference / 16) * 32767 + 0.5)) for difference in range(256)]
+
+
+def sigmoid_q7_lut() -> list[int]:
+    """Build sigmoid for signed Q4 input and unsigned Q0.7 output."""
     return [
-        int(math.floor(math.exp(-difference / 16) * 32767 + 0.5))
-        for difference in range(256)
+        min(127, max(0, int(math.floor((1 / (1 + math.exp(-value / 16))) * 128 + 0.5))))
+        for value in range(-128, 128)
     ]
+
+
+def tanh_q7_lut() -> list[int]:
+    """Build tanh for signed Q4 input and signed Q0.7 output."""
+    table = []
+    for value in range(-128, 128):
+        scaled = math.tanh(value / 16) * 128
+        rounded = math.floor(scaled + 0.5) if scaled >= 0 else math.ceil(scaled - 0.5)
+        table.append(max(-128, min(127, rounded)))
+    return table
+
+
+def silu_q4_lut() -> list[int]:
+    """Build SiLU for signed Q4 input and signed Q4 output."""
+    table = []
+    for value in range(-128, 128):
+        scaled = value / (1 + math.exp(-value / 16))
+        rounded = math.floor(scaled + 0.5) if scaled >= 0 else math.ceil(scaled - 0.5)
+        table.append(max(-128, min(127, rounded)))
+    return table
 
 
 def elements(shape: list[int]) -> int:
@@ -157,136 +184,9 @@ def _arena(tensors: list[dict], _nodes: list[dict]) -> int:
     return high_watermark
 
 
-def _v1_to_v2(config: dict) -> dict:
-    """Lower the external sequential schema-v1 contract into a v2 DAG."""
-    parameter_specs = []
-    nodes = []
-    previous_output = "input"
-    next_parameter_id = 0
-
-    for index, layer in enumerate(config["layers"]):
-        operation = layer["op"]
-        attributes = {}
-        bindings = {}
-
-        if operation in {"conv2d", "depthwise_conv2d", "pointwise_conv2d"}:
-            attributes = {
-                key: layer[key]
-                for key in ("out_channels", "kernel", "stride", "padding", "groups")
-            }
-            input_channels_per_group = layer["input_shape"][0] // layer["groups"]
-            weight_shape = [
-                layer["out_channels"],
-                input_channels_per_group,
-                *layer["kernel"],
-            ]
-        elif operation == "linear":
-            attributes = {"out_features": layer["out_features"]}
-            weight_shape = [layer["out_features"], layer["input_shape"][-1]]
-        elif operation in {"max_pool2d", "avg_pool2d"}:
-            attributes = {key: layer[key] for key in ("kernel", "stride")}
-        elif operation == "layer_norm":
-            attributes = {key: layer[key] for key in ("elements", "output_scale")}
-        elif operation in {
-            "identity",
-            "relu",
-            "relu6",
-            "leaky_relu",
-            "hard_swish",
-            "gelu_approx",
-        }:
-            attributes = {"parameter": layer.get("parameter", 0)}
-
-        if layer.get("parameters"):
-            output_units = (
-                layer["output_shape"][-1]
-                if operation == "linear"
-                else layer["out_channels"]
-            )
-            for role, shape in (
-                ("weight", weight_shape),
-                ("bias", [output_units]),
-            ):
-                legacy = layer["parameters"][role]
-                parameter_specs.append(
-                    {
-                        "id": next_parameter_id,
-                        "name": f"{layer['name']}.{role}",
-                        "dtype": legacy["dtype"],
-                        "shape": shape,
-                        "count": math.prod(shape),
-                        "legacy": legacy,
-                    }
-                )
-                bindings[role] = next_parameter_id
-                next_parameter_id += 1
-
-        requantize = None
-        if layer.get("requantize") is not None:
-            legacy = {
-                "file": "shifts.bin",
-                "offset": layer["requantize"]["offset"],
-                "count": 1,
-                "dtype": "uint8",
-            }
-            parameter_specs.append(
-                {
-                    "id": next_parameter_id,
-                    "name": f"{layer['name']}.shift",
-                    "dtype": "uint8",
-                    "shape": [1],
-                    "count": 1,
-                    "legacy": legacy,
-                }
-            )
-            requantize = {"shift": next_parameter_id, "round": "nearest_away"}
-            next_parameter_id += 1
-
-        output_name = f"v{index}"
-        is_final_node = index == len(config["layers"]) - 1
-        node = {
-            "name": layer["name"],
-            "op": operation,
-            "inputs": [previous_output],
-            "output": output_name,
-            "output_shape": layer["output_shape"],
-            "output_dtype": "int32" if is_final_node else "int8",
-            "attrs": attributes,
-            "parameters": bindings,
-        }
-        if not is_final_node:
-            node["output_frac_bits"] = 4
-        if requantize is not None:
-            node["requantize"] = requantize
-        nodes.append(node)
-        previous_output = output_name
-
-    converted = {
-        "schema_version": 2,
-        "name": config["name"],
-        "input": {**config["input"], "tensor": "input", "frac_bits": 7},
-        "parameter_tensors": parameter_specs,
-        "nodes": nodes,
-        "output": {
-            "tensor": previous_output,
-            "dtype": "int32",
-            "shape": config["output"]["shape"],
-            "classes": config["output"]["classes"],
-            "emit_argmax": True,
-        },
-        "parameters": {
-            "manifest": "params/manifest.json",
-            "file": "params/parameters.bin",
-        },
-    }
-    return validate_network(converted)
-
-
 def compile_network(config: dict) -> dict:
-    """Validate and lower a network configuration into neutral IR v2."""
+    """Validate and lower a schema-v2 network into backend-neutral IR."""
     config = validate_network(config)
-    if config["schema_version"] == 1:
-        config = _v1_to_v2(config)
 
     tensor_ids = {"input": 0}
     tensors = [
@@ -354,9 +254,7 @@ def compile_network(config: dict) -> dict:
         }
 
         if operation == "linear":
-            scalar_workload += tensors[output]["elements"] * tensors[inputs[0]][
-                "shape"
-            ][-1]
+            scalar_workload += tensors[output]["elements"] * tensors[inputs[0]]["shape"][-1]
         elif operation in {"conv2d", "depthwise_conv2d", "pointwise_conv2d"}:
             groups = lowered["attrs"].get("groups", 1)
             channels_per_group = tensors[inputs[0]]["shape"][0] // groups
@@ -366,9 +264,7 @@ def compile_network(config: dict) -> dict:
                 * math.prod(lowered["attrs"]["kernel"])
             )
         elif operation == "matmul":
-            scalar_workload += tensors[output]["elements"] * tensors[inputs[0]][
-                "shape"
-            ][-1]
+            scalar_workload += tensors[output]["elements"] * tensors[inputs[0]]["shape"][-1]
         else:
             scalar_workload += tensors[output]["elements"]
 
@@ -389,6 +285,9 @@ def compile_network(config: dict) -> dict:
         "nodes": lowered_nodes,
         "workload_cycles_scalar": scalar_workload,
         "gelu_q4_lut": gelu_q4_lut(),
+        "sigmoid_q7_lut": sigmoid_q7_lut(),
+        "tanh_q7_lut": tanh_q7_lut(),
+        "silu_q4_lut": silu_q4_lut(),
         "softmax_q7_lut": softmax_q7_lut(),
     }
 

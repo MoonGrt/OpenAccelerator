@@ -27,7 +27,6 @@ MNIST 数据通过 `tests/data/download.py` 安装，不保存在 Git 中。普�
 | 路径 | 用途 |
 | --- | --- |
 | `src/model.py` | PyTorch 网络定义；保留 `src` 以容纳 LeNet5 核心源码 |
-| `src/legacy_main.cpp` | 固定 `LeNet5` 顶层的显式兼容性回归驱动 |
 | `../../../sw/framework/` | 多网络共享的训练、FX 配置、量化、位精确推理与比较工具 |
 | `network.json` | 已提交的 schema v2 DAG 网络配置 |
 | `params/` | 已提交的浮点模型、定点参数及 manifest |
@@ -56,9 +55,9 @@ make -C tests/cnn/LeNet5 verify
 硬件回归从仓库根目录执行：
 
 ```bash
-make run DESIGN=cnn BACKEND=verilog WAVE=n
-make run DESIGN=cnn BACKEND=chisel TOOL=mill WAVE=n
-make run DESIGN=cnn BACKEND=spinal TOOL=sbt WAVE=n
+make run MODEL=LeNet5 BACKEND=verilog WAVE=n
+make run MODEL=LeNet5 BACKEND=chisel TOOL=mill WAVE=n
+make run MODEL=LeNet5 BACKEND=spinal TOOL=sbt WAVE=n
 ```
 
 测试对数字 0～9 各取第一张图片，将连续 int8 CHW 样本交给通用
@@ -91,7 +90,7 @@ python3 tests/data/download.py MNIST
 | `parameters.bin` | 按 tensor ID 排列、四字节对齐的 int8/uint8/int32 参数 blob |
 | `manifest.json` | 每个参数 tensor 的 ID、dtype、形状、偏移、数量和完整 SHA256 |
 
-参数流顺序及舍入、饱和规则以 `docs/LENET5_INTERFACE.md` 为准。
-通用顶层、静态库、C API 和 `OAO1` 格式见 `docs/RUNTIME.md`。
+参数流、舍入、饱和、通用顶层、静态库、C API 和 `OAO1` 格式见
+`docs/RUNTIME.md` 与 `docs/OPERATOR_INTERFACE.md`。
 `make clean` 和 `make clean-all` 不会删除下载的MNIST数据或 `params/` 中
 已提交的模型工件，也不会删除 `network.json`。

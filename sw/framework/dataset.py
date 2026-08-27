@@ -5,11 +5,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
-
 import cifar10
 import mnist
-
+import numpy as np
 
 DATASETS = {
     "MNIST": {

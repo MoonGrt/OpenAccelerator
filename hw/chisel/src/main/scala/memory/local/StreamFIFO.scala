@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Small ready/valid signed-int8 FIFO for composing operator pipelines. */
-class NNStreamFIFO(depth: Int = 4) extends Module {
+class StreamFIFO(depth: Int = 4) extends Module {
   require(depth >= 1)
   private val pointerWidth = math.max(1, log2Ceil(depth))
   private val countWidth = math.max(1, log2Ceil(depth + 1))

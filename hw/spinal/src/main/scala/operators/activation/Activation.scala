@@ -3,7 +3,7 @@ package operators.activation
 import spinal.core._
 
 /** Runtime-selectable signed int8 activation functions. */
-class NNActivation extends Component {
+class Activation extends Component {
   val io = new Bundle {
     val value = in SInt(8 bits)
     val mode = in UInt(3 bits)

@@ -3,7 +3,7 @@ package operators.tensor
 import spinal.core._
 
 /** Concatenate fixed-length A and B streams without storing their payloads. */
-class NNConcat(aElements: Int = 2, bElements: Int = 3) extends Component {
+class Concat(aElements: Int = 2, bElements: Int = 3) extends Component {
   require(aElements >= 1 && bElements >= 1)
   private val countWidth = math.max(1, log2Up(math.max(aElements, bElements)))
   val io = new Bundle {

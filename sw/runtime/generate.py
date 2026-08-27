@@ -30,12 +30,8 @@ def main() -> int:
     parser.add_argument("--array-m", type=int, default=4)
     parser.add_argument("--array-n", type=int, default=4)
     parser.add_argument("--array-max-k", type=int, default=32)
-    parser.add_argument(
-        "--mapping", choices=("generic", "structural", "shared"), default="generic"
-    )
-    parser.add_argument(
-        "--network-kind", choices=("cnn", "transformer"), default="transformer"
-    )
+    parser.add_argument("--mapping", choices=("generic", "structural", "shared"), default="generic")
+    parser.add_argument("--network-kind", choices=("cnn", "transformer"), default="transformer")
     args = parser.parse_args()
     try:
         config = validate_network(load_json(args.network))
@@ -47,9 +43,7 @@ def main() -> int:
         parser.error(str(error))
 
     valid_array_shape = (
-        1 <= args.array_m <= 8
-        and 1 <= args.array_n <= 8
-        and 1 <= args.array_max_k <= 64
+        1 <= args.array_m <= 8 and 1 <= args.array_n <= 8 and 1 <= args.array_max_k <= 64
     )
     if not valid_array_shape:
         parser.error("network array dimensions are out of range")
@@ -92,10 +86,7 @@ def main() -> int:
         f"static const unsigned OA_NETWORK_ARRAY_N = {args.array_n}u;",
         f"static const unsigned OA_NETWORK_ARRAY_MAX_K = {args.array_max_k}u;",
         "static const unsigned OA_PARAM_COUNTS[] = {"
-        + ",".join(
-            str(parameter["count"]) + "u"
-            for parameter in ir["parameter_tensors"]
-        )
+        + ",".join(str(parameter["count"]) + "u" for parameter in ir["parameter_tensors"])
         + "};",
         "static const unsigned OA_PARAM_WIDTHS[] = {"
         + ",".join(

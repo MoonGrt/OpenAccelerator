@@ -13,13 +13,16 @@ from ir import gelu_q4_lut  # noqa: E402
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path,
-                        default=Path(__file__).with_name("gelu_q4_lut.json"))
+    parser.add_argument("--output", type=Path, default=Path(__file__).with_name("gelu_q4_lut.json"))
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    contents = (json.dumps({"dtype": "int8", "fraction_bits": 4,
-                            "round": "nearest_away", "values": gelu_q4_lut()},
-                           indent=2) + "\n").encode()
+    contents = (
+        json.dumps(
+            {"dtype": "int8", "fraction_bits": 4, "round": "nearest_away", "values": gelu_q4_lut()},
+            indent=2,
+        )
+        + "\n"
+    ).encode()
     if args.check:
         if not args.output.is_file() or args.output.read_bytes() != contents:
             print(f"stale GELU LUT: {args.output}", file=sys.stderr)

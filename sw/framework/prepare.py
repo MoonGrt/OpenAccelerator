@@ -8,12 +8,11 @@ from pathlib import Path
 
 import numpy as np
 
-
 FRAMEWORK_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(FRAMEWORK_ROOT))
 
-from fixed import infer, quantize_images  # noqa: E402
 from dataset import first_index_per_class, load_split  # noqa: E402
+from fixed import infer, quantize_images  # noqa: E402
 
 
 def parse_arguments():

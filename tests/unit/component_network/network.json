@@ -1,0 +1,96 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 2, 2],
+    "tensor": "input"
+  },
+  "name": "ComponentNetworkFixture",
+  "nodes": [
+    {
+      "attrs": {"padding": [1, 1, 1, 1], "value": -3},
+      "inputs": ["input"], "name": "pad", "op": "pad2d", "output": "pad",
+      "output_dtype": "int8", "output_frac_bits": 7, "output_shape": [1, 4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"scale": [2, 2]},
+      "inputs": ["pad"], "name": "resize", "op": "resize_nearest2d", "output": "resize",
+      "output_dtype": "int8", "output_frac_bits": 7, "output_shape": [1, 8, 8],
+      "parameters": {}
+    },
+    {
+      "attrs": {"starts": [0, 0, 0], "ends": [1, 8, 8], "steps": [1, 2, 2]},
+      "inputs": ["resize"], "name": "slice", "op": "slice", "output": "slice",
+      "output_dtype": "int8", "output_frac_bits": 7, "output_shape": [1, 4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"source_epsilon": 1e-5},
+      "inputs": ["slice"], "name": "batch_norm", "op": "batch_norm2d", "output": "batch_norm",
+      "output_dtype": "int8", "output_frac_bits": 7, "output_shape": [1, 4, 4],
+      "parameters": {"bias": 1, "multiplier": 0, "shift": 2}
+    },
+    {
+      "attrs": {"parameter": 0}, "inputs": ["batch_norm"], "name": "sigmoid",
+      "op": "sigmoid", "output": "sigmoid", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [1, 4, 4], "parameters": {}
+    },
+    {
+      "attrs": {"parameter": 0}, "inputs": ["batch_norm"], "name": "tanh",
+      "op": "tanh", "output": "tanh", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [1, 4, 4], "parameters": {}
+    },
+    {
+      "attrs": {"parameter": 0}, "inputs": ["batch_norm"], "name": "silu",
+      "op": "silu", "output": "silu", "output_dtype": "int8",
+      "output_frac_bits": 4, "output_shape": [1, 4, 4], "parameters": {}
+    },
+    {
+      "attrs": {}, "inputs": ["sigmoid", "tanh"], "name": "maximum",
+      "op": "tensor_max", "output": "maximum", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [1, 4, 4], "parameters": {}
+    },
+    {
+      "attrs": {}, "inputs": ["maximum", "maximum"], "name": "minimum",
+      "op": "tensor_min", "output": "minimum", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [1, 4, 4], "parameters": {}
+    },
+    {
+      "attrs": {}, "inputs": ["silu", "silu"], "name": "multiply",
+      "op": "tensor_mul", "output": "multiply", "output_dtype": "int8",
+      "output_frac_bits": 4, "output_shape": [1, 4, 4], "parameters": {},
+      "requantize": {"divisor": 16, "round": "nearest_away"}
+    },
+    {
+      "attrs": {"axis": 1}, "inputs": ["minimum"], "name": "sum",
+      "op": "reduce_sum", "output": "sum", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [1, 4], "parameters": {}
+    },
+    {
+      "attrs": {"axis": 0}, "inputs": ["sum"], "name": "maximum_reduce",
+      "op": "reduce_max", "output": "maximum_reduce", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [4], "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 10}, "inputs": ["maximum_reduce"], "name": "classifier",
+      "op": "linear", "output": "logits", "output_dtype": "int32",
+      "output_shape": [10], "parameters": {"bias": 4, "weight": 3}
+    }
+  ],
+  "output": {
+    "classes": 10, "dtype": "int32", "emit_argmax": true,
+    "shape": [10], "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {"count": 1, "dtype": "int32-le", "id": 0, "name": "batch_norm.multiplier", "shape": [1]},
+    {"count": 1, "dtype": "int32-le", "id": 1, "name": "batch_norm.bias", "shape": [1]},
+    {"count": 1, "dtype": "uint8", "id": 2, "name": "batch_norm.shift", "shape": [1]},
+    {"count": 40, "dtype": "int8", "id": 3, "name": "classifier.weight", "shape": [10, 4]},
+    {"count": 10, "dtype": "int32-le", "id": 4, "name": "classifier.bias", "shape": [10]}
+  ],
+  "parameters": {"file": "params/parameters.bin", "manifest": "params/manifest.json"},
+  "schema_version": 2
+}

@@ -16,7 +16,7 @@
   "schema_version": 2,
   "seed": 2026,
   "sha256": {
-    "float_model.npz": "dfa671864e3f2ac8f7af24ec450e87f9c38d8e6e59a657297fa4851283747487",
+    "float_model.npz": "96c9573646e89fc1e717c41ca94c3cb1fd536e5abcbeb0d3ddfd166bcb26f94b",
     "parameters.bin": "47c5a6f67c058b2e280cb9531fcac5236bc94dbd28d81426c82843176b4dad20"
   },
   "tensors": [

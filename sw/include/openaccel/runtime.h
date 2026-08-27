@@ -20,11 +20,9 @@ typedef enum oa_status {
 } oa_status;
 
 oa_status oa_model_create(oa_model **result, const char *wave_path);
-oa_status oa_model_load(oa_model *model, const char *network_path,
-                        const char *parameter_root);
+oa_status oa_model_load(oa_model *model, const char *network_path, const char *parameter_root);
 oa_status oa_model_reset(oa_model *model);
-oa_status oa_model_infer(oa_model *model, const int8_t *input,
-                         size_t input_count, int32_t *scores,
+oa_status oa_model_infer(oa_model *model, const int8_t *input, size_t input_count, int32_t *scores,
                          size_t score_capacity, uint16_t *predicted_class);
 void oa_model_destroy(oa_model *model);
 const char *oa_model_error(const oa_model *model);

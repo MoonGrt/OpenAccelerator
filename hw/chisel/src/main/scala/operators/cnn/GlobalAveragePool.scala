@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Fixed-element signed-int8 global average pooling stream. */
-class NNGlobalAveragePool(elements: Int = 4) extends Module {
+class GlobalAveragePool(elements: Int = 4) extends Module {
   require(elements >= 1)
   private val countWidth = math.max(1, log2Ceil(elements))
   val io = IO(new Bundle {

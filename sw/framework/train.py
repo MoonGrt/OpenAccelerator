@@ -8,7 +8,6 @@ from pathlib import Path
 
 import numpy as np
 
-
 FRAMEWORK_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(FRAMEWORK_ROOT))
 
@@ -31,13 +30,10 @@ def parse_arguments():
 def main():
     args = parse_arguments()
     model_source = (
-        args.model_dir
-        if (args.model_dir / "model.py").is_file()
-        else args.model_dir / "src"
+        args.model_dir if (args.model_dir / "model.py").is_file() else args.model_dir / "src"
     )
     sys.path.insert(0, str(model_source.resolve()))
     import model as model_definition
-
     import torch
     from torch import nn
     from torch.utils.data import DataLoader, TensorDataset
@@ -90,17 +86,14 @@ def main():
 
         accuracy = correct / len(test_y)
         print(
-            f"epoch={epoch + 1} loss={total_loss / len(train_y):.6f} "
-            f"test_accuracy={accuracy:.4%}",
+            f"epoch={epoch + 1} loss={total_loss / len(train_y):.6f} test_accuracy={accuracy:.4%}",
             flush=True,
         )
         if accuracy >= args.threshold + 0.005 and epoch >= 4:
             break
 
     if accuracy < args.threshold:
-        raise SystemExit(
-            f"float accuracy {accuracy:.4%} is below {args.threshold:.2%}"
-        )
+        raise SystemExit(f"float accuracy {accuracy:.4%} is below {args.threshold:.2%}")
 
     output = args.output or args.model_dir / "params/float_model.npz"
     save_npz(model, output)

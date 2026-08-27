@@ -3,7 +3,7 @@ package operators.tensor
 import spinal.core._
 
 /** Buffered CHW<->HWC layout conversion for a fixed tensor shape. */
-class NNLayoutConvert(
+class LayoutConvert(
     channels: Int = 2,
     height: Int = 2,
     width: Int = 2,

@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Concatenate fixed-length A and B streams without storing their payloads. */
-class NNConcat(aElements: Int = 2, bElements: Int = 3) extends Module {
+class Concat(aElements: Int = 2, bElements: Int = 3) extends Module {
   require(aElements >= 1 && bElements >= 1)
   private val countWidth = math.max(1, log2Ceil(math.max(aElements, bElements)))
   val io = IO(new Bundle {

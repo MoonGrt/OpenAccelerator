@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Runtime-selectable signed int8 activation functions. */
-class NNActivation extends RawModule {
+class Activation extends RawModule {
   val value = IO(Input(SInt(8.W)))
   val mode = IO(Input(UInt(3.W)))
   val activation_param = IO(Input(UInt(8.W)))

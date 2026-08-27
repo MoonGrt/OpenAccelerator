@@ -8,7 +8,6 @@ from pathlib import Path
 
 import numpy as np
 
-
 FRAMEWORK_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(FRAMEWORK_ROOT))
 
@@ -29,14 +28,11 @@ def parse_arguments():
 def main():
     args = parse_arguments()
     model_source = (
-        args.model_dir
-        if (args.model_dir / "model.py").is_file()
-        else args.model_dir / "src"
+        args.model_dir if (args.model_dir / "model.py").is_file() else args.model_dir / "src"
     )
     sys.path.insert(0, str(model_source.resolve()))
-    from model import build_model
-
     import torch
+    from model import build_model
     from torch import nn
     from torch.utils.data import DataLoader, TensorDataset
 

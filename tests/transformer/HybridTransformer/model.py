@@ -5,7 +5,6 @@ import math
 
 from transformer_quant import TransformerQuantMixin
 
-
 MODEL_NAME = "HybridTransformer"
 DATASET = "CIFAR10"
 INPUT_SHAPE = (3, 32, 32)

@@ -5,7 +5,6 @@ import argparse
 import struct
 from pathlib import Path
 
-
 MAGIC = b"OAO1"
 HEADER_BYTES = 12
 
@@ -20,9 +19,7 @@ def decode(path: str) -> list[tuple[tuple[int, ...], int]]:
     bytes_per_sample = score_count * 4 + 4
     expected_size = HEADER_BYTES + sample_count * bytes_per_sample
     if len(data) != expected_size:
-        raise ValueError(
-            f"wrong OAO1 size for {path}: expected {expected_size}, got {len(data)}"
-        )
+        raise ValueError(f"wrong OAO1 size for {path}: expected {expected_size}, got {len(data)}")
 
     result = []
     offset = HEADER_BYTES
@@ -42,15 +39,11 @@ def compare(expected_path: str, actual_path: str) -> int:
     expected = decode(expected_path)
     actual = decode(actual_path)
     if len(expected) != len(actual):
-        raise SystemExit(
-            f"sample count mismatch: expected {len(expected)}, got {len(actual)}"
-        )
+        raise SystemExit(f"sample count mismatch: expected {len(expected)}, got {len(actual)}")
 
     for sample, (wanted, received) in enumerate(zip(expected, actual)):
         if wanted != received:
-            raise SystemExit(
-                f"sample {sample} mismatch: expected {wanted}, got {received}"
-            )
+            raise SystemExit(f"sample {sample} mismatch: expected {wanted}, got {received}")
     return len(actual)
 
 
@@ -61,10 +54,7 @@ def main() -> None:
     args = parser.parse_args()
 
     sample_count = compare(args.expected, args.actual)
-    print(
-        f"runtime regression: PASS {sample_count} samples, "
-        "exact logits/classes"
-    )
+    print(f"runtime regression: PASS {sample_count} samples, exact logits/classes")
 
 
 if __name__ == "__main__":

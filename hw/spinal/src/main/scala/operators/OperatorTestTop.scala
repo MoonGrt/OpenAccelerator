@@ -1,14 +1,14 @@
 package operators
 
 import spinal.core._
-import compute.primitive.{NNMac, NNRequantize}
-import operators.activation.NNActivation
-import operators.cnn.NNPool2x2
-import operators.cnn.{NNConv2D, NNDepthwiseConv2D, NNFullyConnected, NNPointwiseConv2D}
-import operators.cnn.NNGlobalAveragePool
-import operators.tensor.{NNConcat, NNElementwise, NNFlatten, NNLayoutConvert}
-import memory.local.{NNStreamFIFO, NNTensorWindowBuffer}
-import operators.norm.NNLayerNorm
+import compute.primitive.{DotProduct, Mac, Requantize}
+import operators.activation.{Activation, ActivationLut}
+import operators.cnn.Pool2D
+import operators.cnn.{Conv2D, DepthwiseConv2D, FullyConnected, PointwiseConv2D}
+import operators.cnn.GlobalAveragePool
+import operators.tensor.{Concat, Elementwise, Flatten, LayoutConvert}
+import memory.local.{StreamFIFO, TensorWindowBuffer}
+import operators.norm.LayerNorm
 
 /** Common combinational wrapper used by the cross-backend operator regression. */
 class OperatorTestTop extends Component {
@@ -17,6 +17,13 @@ class OperatorTestTop extends Component {
     val macRhs = in SInt(8 bits)
     val macAcc = in SInt(32 bits)
     val macResult = out SInt(32 bits)
+    val dotLhs = in Bits(32 bits)
+    val dotRhs = in Bits(32 bits)
+    val dotBias = in SInt(32 bits)
+    val dotResult = out SInt(32 bits)
+    val lutValue = in SInt(8 bits)
+    val lutMode = in UInt(2 bits)
+    val lutResult = out SInt(8 bits)
     val quantValue = in SInt(32 bits)
     val quantShift = in UInt(6 bits)
     val quantRoundNearest = in Bool()
@@ -92,6 +99,10 @@ class OperatorTestTop extends Component {
   noIoPrefix()
   io.macLhs.setName("mac_lhs"); io.macRhs.setName("mac_rhs")
   io.macAcc.setName("mac_acc"); io.macResult.setName("mac_result")
+  io.dotLhs.setName("dot_lhs"); io.dotRhs.setName("dot_rhs")
+  io.dotBias.setName("dot_bias"); io.dotResult.setName("dot_result")
+  io.lutValue.setName("lut_value"); io.lutMode.setName("lut_mode")
+  io.lutResult.setName("lut_result")
   io.quantValue.setName("quant_value"); io.quantShift.setName("quant_shift")
   io.quantRoundNearest.setName("quant_round_nearest")
   io.quantUnsignedOutput.setName("quant_unsigned_output")
@@ -148,101 +159,76 @@ class OperatorTestTop extends Component {
   io.layernormOutputReady.setName("layernorm_output_ready")
   io.layernormOutputData.setName("layernorm_output_data")
 
-  val mac = new NNMac
-  mac.io.lhs := io.macLhs; mac.io.rhs := io.macRhs; mac.io.acc := io.macAcc
-  io.macResult := mac.io.result
+  val primitive = new PrimitiveTestTop
+  primitive.io.macLhs := io.macLhs; primitive.io.macRhs := io.macRhs
+  primitive.io.macAcc := io.macAcc; io.macResult := primitive.io.macResult
+  primitive.io.dotLhs := io.dotLhs; primitive.io.dotRhs := io.dotRhs
+  primitive.io.dotBias := io.dotBias; io.dotResult := primitive.io.dotResult
+  primitive.io.lutValue := io.lutValue; primitive.io.lutMode := io.lutMode
+  io.lutResult := primitive.io.lutResult
+  primitive.io.quantValue := io.quantValue; primitive.io.quantShift := io.quantShift
+  primitive.io.quantRoundNearest := io.quantRoundNearest
+  primitive.io.quantUnsignedOutput := io.quantUnsignedOutput
+  io.quantResult := primitive.io.quantResult
+  primitive.io.activationValue := io.activationValue
+  primitive.io.activationMode := io.activationMode
+  primitive.io.activationParam := io.activationParam
+  io.activationResult := primitive.io.activationResult
 
-  val quant = new NNRequantize
-  quant.io.value := io.quantValue; quant.io.shift := io.quantShift
-  quant.io.roundNearest := io.quantRoundNearest
-  quant.io.unsignedOutput := io.quantUnsignedOutput
-  io.quantResult := quant.io.result
+  val cnn = new CnnTestTop
+  cnn.io.poolA := io.poolA; cnn.io.poolB := io.poolB; cnn.io.poolC := io.poolC
+  cnn.io.poolD := io.poolD; cnn.io.poolMode := io.poolMode; io.poolResult := cnn.io.poolResult
+  cnn.io.inputData := io.convInputData; cnn.io.weightData := io.convWeightData
+  cnn.io.bias := io.convBias; io.convResult := cnn.io.convResult
+  io.depthwiseResult := cnn.io.depthwiseResult; io.pointwiseResult := cnn.io.pointwiseResult
+  io.fullyConnectedResult := cnn.io.fullyConnectedResult
+  cnn.io.gapInputValid := io.gapInputValid; io.gapInputReady := cnn.io.gapInputReady
+  cnn.io.gapInputData := io.gapInputData; io.gapOutputValid := cnn.io.gapOutputValid
+  cnn.io.gapOutputReady := io.gapOutputReady; io.gapOutputData := cnn.io.gapOutputData
 
-  val activation = new NNActivation
-  activation.io.value := io.activationValue; activation.io.mode := io.activationMode
-  activation.io.activationParam := io.activationParam
-  io.activationResult := activation.io.result
+  val tensor = new TensorTestTop
+  tensor.io.lhs := io.elementLhs; tensor.io.rhs := io.elementRhs
+  tensor.io.mode := io.elementMode; io.elementResult := tensor.io.result
+  tensor.io.concatAValid := io.concatAValid; io.concatAReady := tensor.io.concatAReady
+  tensor.io.concatAData := io.concatAData; tensor.io.concatBValid := io.concatBValid
+  io.concatBReady := tensor.io.concatBReady; tensor.io.concatBData := io.concatBData
+  io.concatOutputValid := tensor.io.concatOutputValid
+  tensor.io.concatOutputReady := io.concatOutputReady
+  io.concatOutputData := tensor.io.concatOutputData
+  tensor.io.flattenInputValid := io.flattenInputValid
+  io.flattenInputReady := tensor.io.flattenInputReady
+  tensor.io.flattenInputData := io.flattenInputData
+  io.flattenOutputValid := tensor.io.flattenOutputValid
+  tensor.io.flattenOutputReady := io.flattenOutputReady
+  io.flattenOutputData := tensor.io.flattenOutputData
+  tensor.io.layoutInputValid := io.layoutInputValid
+  io.layoutInputReady := tensor.io.layoutInputReady
+  tensor.io.layoutInputData := io.layoutInputData
+  io.layoutOutputValid := tensor.io.layoutOutputValid
+  tensor.io.layoutOutputReady := io.layoutOutputReady
+  io.layoutOutputData := tensor.io.layoutOutputData
 
-  val pool = new NNPool2x2
-  pool.io.a := io.poolA; pool.io.b := io.poolB
-  pool.io.c := io.poolC; pool.io.d := io.poolD
-  pool.io.mode := io.poolMode; io.poolResult := pool.io.result
+  val memoryStream = new MemoryStreamTestTop
+  memoryStream.io.windowInputValid := io.windowInputValid
+  io.windowInputReady := memoryStream.io.windowInputReady
+  memoryStream.io.windowInputData := io.windowInputData
+  io.windowOutputValid := memoryStream.io.windowOutputValid
+  memoryStream.io.windowOutputReady := io.windowOutputReady
+  for (index <- 0 until 9) io.windows(index) := memoryStream.io.windows(index)
+  memoryStream.io.fifoInputValid := io.fifoInputValid
+  io.fifoInputReady := memoryStream.io.fifoInputReady
+  memoryStream.io.fifoInputData := io.fifoInputData
+  io.fifoOutputValid := memoryStream.io.fifoOutputValid
+  memoryStream.io.fifoOutputReady := io.fifoOutputReady
+  io.fifoOutputData := memoryStream.io.fifoOutputData
 
-  val elementwise = new NNElementwise
-  elementwise.io.lhs := io.elementLhs; elementwise.io.rhs := io.elementRhs
-  elementwise.io.mode := io.elementMode; io.elementResult := elementwise.io.result
-
-  val windowBuffer = new NNTensorWindowBuffer(5, 4, 3, 1)
-  windowBuffer.io.inputValid := io.windowInputValid
-  io.windowInputReady := windowBuffer.io.inputReady
-  windowBuffer.io.inputData := io.windowInputData
-  io.windowOutputValid := windowBuffer.io.outputValid
-  windowBuffer.io.outputReady := io.windowOutputReady
-  for (index <- 0 until 9)
-    io.windows(index) := windowBuffer.io.outputWindow(index * 8 + 7 downto index * 8).asSInt
-
-  val standardConv = new NNConv2D(1, 2)
-  standardConv.io.inputData := io.convInputData
-  standardConv.io.weightData := io.convWeightData
-  standardConv.io.bias := io.convBias
-  io.convResult := standardConv.io.result
-  val depthwiseConv = new NNDepthwiseConv2D(2)
-  depthwiseConv.io.inputData := io.convInputData
-  depthwiseConv.io.weightData := io.convWeightData
-  depthwiseConv.io.bias := io.convBias
-  io.depthwiseResult := depthwiseConv.io.result
-  val pointwiseConv = new NNPointwiseConv2D(4)
-  pointwiseConv.io.inputData := io.convInputData
-  pointwiseConv.io.weightData := io.convWeightData
-  pointwiseConv.io.bias := io.convBias
-  io.pointwiseResult := pointwiseConv.io.result
-  val fullyConnected = new NNFullyConnected(4)
-  fullyConnected.io.inputData := io.convInputData
-  fullyConnected.io.weightData := io.convWeightData
-  fullyConnected.io.bias := io.convBias
-  io.fullyConnectedResult := fullyConnected.io.result
-
-  val gap = new NNGlobalAveragePool(5)
-  gap.io.inputValid := io.gapInputValid; io.gapInputReady := gap.io.inputReady
-  gap.io.inputData := io.gapInputData; io.gapOutputValid := gap.io.outputValid
-  gap.io.outputReady := io.gapOutputReady; io.gapOutputData := gap.io.outputData
-
-  val fifo = new NNStreamFIFO(4)
-  fifo.io.inputValid := io.fifoInputValid; io.fifoInputReady := fifo.io.inputReady
-  fifo.io.inputData := io.fifoInputData; io.fifoOutputValid := fifo.io.outputValid
-  fifo.io.outputReady := io.fifoOutputReady; io.fifoOutputData := fifo.io.outputData
-
-  val concat = new NNConcat(2, 3)
-  concat.io.aValid := io.concatAValid; io.concatAReady := concat.io.aReady
-  concat.io.aData := io.concatAData; concat.io.bValid := io.concatBValid
-  io.concatBReady := concat.io.bReady; concat.io.bData := io.concatBData
-  io.concatOutputValid := concat.io.outputValid
-  concat.io.outputReady := io.concatOutputReady
-  io.concatOutputData := concat.io.outputData
-
-  val flatten = new NNFlatten
-  flatten.io.inputValid := io.flattenInputValid
-  io.flattenInputReady := flatten.io.inputReady
-  flatten.io.inputData := io.flattenInputData
-  io.flattenOutputValid := flatten.io.outputValid
-  flatten.io.outputReady := io.flattenOutputReady
-  io.flattenOutputData := flatten.io.outputData
-
-  val layout = new NNLayoutConvert(2, 2, 2, true)
-  layout.io.inputValid := io.layoutInputValid
-  io.layoutInputReady := layout.io.inputReady
-  layout.io.inputData := io.layoutInputData
-  io.layoutOutputValid := layout.io.outputValid
-  layout.io.outputReady := io.layoutOutputReady
-  io.layoutOutputData := layout.io.outputData
-
-  val layerNorm = new NNLayerNorm(4, 32)
-  layerNorm.io.inputValid := io.layernormInputValid
-  io.layernormInputReady := layerNorm.io.inputReady
-  layerNorm.io.inputData := io.layernormInputData
-  io.layernormOutputValid := layerNorm.io.outputValid
-  layerNorm.io.outputReady := io.layernormOutputReady
-  io.layernormOutputData := layerNorm.io.outputData
+  val normalization = new NormalizationTestTop
+  normalization.io.inputValid := io.layernormInputValid
+  io.layernormInputReady := normalization.io.inputReady
+  normalization.io.inputData := io.layernormInputData
+  io.layernormOutputValid := normalization.io.outputValid
+  normalization.io.outputReady := io.layernormOutputReady
+  io.layernormOutputData := normalization.io.outputData
 }
 
 object OperatorTestTopGen {

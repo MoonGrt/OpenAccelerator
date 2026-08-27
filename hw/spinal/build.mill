@@ -7,9 +7,9 @@ import mill.scalalib._
 val spinalVersion = "1.12.0"
 
 object spinal extends SbtModule {
-  def scalaVersion = "2.12.18"
+  def scalaVersion = "2.13.12"
   override def moduleDir = super.moduleDir / os.up
-  override def scalacOptions = Seq.empty
+  override def scalacOptions = Seq("-language:reflectiveCalls")
   override def mvnDeps = Seq(
     mvn"com.github.spinalhdl::spinalhdl-core:$spinalVersion",
     mvn"com.github.spinalhdl::spinalhdl-lib:$spinalVersion",
@@ -21,10 +21,10 @@ object spinal extends SbtModule {
 }
 
 object spinalTest extends SbtModule {
-  def scalaVersion = "2.12.18"
+  def scalaVersion = "2.13.12"
   override def moduleDir = super.moduleDir / os.up
   override def sources = Task.Sources(moduleDir / "src/test/scala")
   override def moduleDeps = Seq(spinal)
-  override def scalacOptions = Seq.empty
+  override def scalacOptions = Seq("-language:reflectiveCalls")
   override def forkWorkingDir = Task { moduleDir / "build" }
 }

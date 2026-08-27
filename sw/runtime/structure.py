@@ -7,8 +7,7 @@ import json
 import re
 from pathlib import Path
 
-
-STRUCTURE_ABI_VERSION = 1
+STRUCTURE_ABI_VERSION = 2
 
 FAMILIES = {
     "conv2d": "convolution",
@@ -19,11 +18,23 @@ FAMILIES = {
     "leaky_relu": "activation",
     "hard_swish": "activation",
     "gelu_approx": "activation",
+    "sigmoid": "activation",
+    "tanh": "activation",
+    "silu": "activation",
     "max_pool2d": "pooling",
     "avg_pool2d": "pooling",
     "global_avg_pool2d": "reduction",
     "linear": "linear",
     "layer_norm": "normalization",
+    "batch_norm2d": "normalization",
+    "tensor_mul": "tensor",
+    "tensor_max": "tensor",
+    "tensor_min": "tensor",
+    "reduce_sum": "reduction",
+    "reduce_max": "reduction",
+    "pad2d": "tensor",
+    "slice": "tensor",
+    "resize_nearest2d": "tensor",
     "concat": "tensor",
     "flatten": "view",
     "reshape": "view",
@@ -41,10 +52,7 @@ def compile_structure(ir: dict, mapping: str) -> dict:
     if mapping not in {"structural", "shared"}:
         raise ValueError(f"unsupported CNN mapping {mapping!r}")
 
-    tensors_by_id = {tensor["id"]: tensor for tensor in ir["tensors"]}
-    producer_by_tensor = {
-        node["output"]: node["index"] for node in ir["nodes"]
-    }
+    producer_by_tensor = {node["output"]: node["index"] for node in ir["nodes"]}
     storage_offset = 0
     storage_for_tensor: dict[int, int] = {}
     buffers = []
@@ -53,7 +61,9 @@ def compile_structure(ir: dict, mapping: str) -> dict:
         producer = producer_by_tensor.get(tensor["id"])
         producer_node = ir["nodes"][producer] if producer is not None else None
         is_view = producer_node is not None and producer_node["op"] in {
-            "flatten", "reshape", "identity"
+            "flatten",
+            "reshape",
+            "identity",
         }
         if is_view:
             source_id = producer_node["inputs"][0]
@@ -61,15 +71,17 @@ def compile_structure(ir: dict, mapping: str) -> dict:
             continue
         width = 32 if tensor["dtype"] == "int32" else 8
         storage_for_tensor[tensor["id"]] = tensor["id"]
-        buffers.append({
-            "tensor": tensor["id"],
-            "name": tensor["name"],
-            "elements": tensor["elements"],
-            "width": width,
-            "storage_offset": storage_offset,
-            "readers": [],
-            "read_ports": 1,
-        })
+        buffers.append(
+            {
+                "tensor": tensor["id"],
+                "name": tensor["name"],
+                "elements": tensor["elements"],
+                "width": width,
+                "storage_offset": storage_offset,
+                "readers": [],
+                "read_ports": 1,
+            }
+        )
         storage_offset += tensor["elements"]
 
     # Views alias their source storage. Count the actual downstream node
@@ -90,43 +102,49 @@ def compile_structure(ir: dict, mapping: str) -> dict:
         operation = node["op"]
         if operation not in FAMILIES:
             raise ValueError(
-                f"CNN structural mapping does not support node "
-                f"{node['name']!r} ({operation})"
+                f"CNN structural mapping does not support node {node['name']!r} ({operation})"
             )
-        dependencies = sorted({
-            producer_by_tensor[tensor_id]
-            for tensor_id in node["inputs"]
-            if tensor_id in producer_by_tensor
-        })
-        nodes.append({
-            "index": node["index"],
-            "name": node["name"],
-            "instance": _identifier(node["index"], node["name"]),
-            "op": operation,
-            "family": FAMILIES[operation],
-            "inputs": node["inputs"],
-            "input_storage": [storage_for_tensor[value] for value in node["inputs"]],
-            "input_bases": [
-                next(item["storage_offset"] for item in buffers
-                     if item["tensor"] == storage_for_tensor[value])
-                for value in node["inputs"]
-            ],
-            "output": node["output"],
-            "output_storage": storage_for_tensor[node["output"]],
-            "output_base": next(
-                item["storage_offset"] for item in buffers
-                if item["tensor"] == storage_for_tensor[node["output"]]
-            ),
-            "dependencies": dependencies,
-            "attrs": node["attrs"],
-            "parameters": node["parameters"],
-            "requantize": node["requantize"],
-        })
+        dependencies = sorted(
+            {
+                producer_by_tensor[tensor_id]
+                for tensor_id in node["inputs"]
+                if tensor_id in producer_by_tensor
+            }
+        )
+        nodes.append(
+            {
+                "index": node["index"],
+                "name": node["name"],
+                "instance": _identifier(node["index"], node["name"]),
+                "op": operation,
+                "family": FAMILIES[operation],
+                "inputs": node["inputs"],
+                "input_storage": [storage_for_tensor[value] for value in node["inputs"]],
+                "input_bases": [
+                    next(
+                        item["storage_offset"]
+                        for item in buffers
+                        if item["tensor"] == storage_for_tensor[value]
+                    )
+                    for value in node["inputs"]
+                ],
+                "output": node["output"],
+                "output_storage": storage_for_tensor[node["output"]],
+                "output_base": next(
+                    item["storage_offset"]
+                    for item in buffers
+                    if item["tensor"] == storage_for_tensor[node["output"]]
+                ),
+                "dependencies": dependencies,
+                "attrs": node["attrs"],
+                "parameters": node["parameters"],
+                "requantize": node["requantize"],
+            }
+        )
 
     families = sorted({node["family"] for node in nodes if node["family"] != "view"})
     engines = (
-        [{"instance": f"u_shared_{family}", "family": family}
-         for family in families]
+        [{"instance": f"u_shared_{family}", "family": family} for family in families]
         if mapping == "shared"
         else []
     )

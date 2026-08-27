@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 
-
 IMAGE_CHANNELS = 3
 IMAGE_HEIGHT = 32
 IMAGE_WIDTH = 32
@@ -25,11 +24,15 @@ def _load_batch(path: Path) -> tuple[np.ndarray, np.ndarray]:
     labels = records[:, 0].copy()
     if np.any(labels >= 10):
         raise ValueError(f"CIFAR-10 batch contains an invalid class: {path}")
-    images = records[:, 1:].copy().reshape(
-        -1,
-        IMAGE_CHANNELS,
-        IMAGE_HEIGHT,
-        IMAGE_WIDTH,
+    images = (
+        records[:, 1:]
+        .copy()
+        .reshape(
+            -1,
+            IMAGE_CHANNELS,
+            IMAGE_HEIGHT,
+            IMAGE_WIDTH,
+        )
     )
     return images, labels
 
@@ -44,7 +47,5 @@ def load_split(root, train: bool) -> tuple[np.ndarray, np.ndarray]:
 
     expected_count = 50_000 if train else 10_000
     if len(images) != expected_count:
-        raise ValueError(
-            f"CIFAR-10 split has {len(images)} samples, expected {expected_count}"
-        )
+        raise ValueError(f"CIFAR-10 split has {len(images)} samples, expected {expected_count}")
     return images, labels

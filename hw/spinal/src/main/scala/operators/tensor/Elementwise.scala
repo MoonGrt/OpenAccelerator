@@ -3,7 +3,7 @@ package operators.tensor
 import spinal.core._
 
 /** Generic signed-int8 elementwise arithmetic with an int32 result. */
-class NNElementwise extends Component {
+class Elementwise extends Component {
   val io = new Bundle {
     val lhs = in SInt(8 bits)
     val rhs = in SInt(8 bits)

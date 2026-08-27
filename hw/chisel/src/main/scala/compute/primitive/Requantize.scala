@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Power-of-two requantization with selectable signed/unsigned saturation. */
-class NNRequantize extends RawModule {
+class Requantize extends RawModule {
   val value = IO(Input(SInt(32.W)))
   val shift = IO(Input(UInt(6.W)))
   val round_nearest = IO(Input(Bool()))

@@ -3,7 +3,7 @@ package operators.cnn
 import spinal.core._
 
 /** Fixed-element signed-int8 global average pooling stream. */
-class NNGlobalAveragePool(elements: Int = 4) extends Component {
+class GlobalAveragePool(elements: Int = 4) extends Component {
   require(elements >= 1)
   private val countWidth = math.max(1, log2Up(elements))
   val io = new Bundle {

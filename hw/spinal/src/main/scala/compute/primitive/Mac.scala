@@ -3,7 +3,7 @@ package compute.primitive
 import spinal.core._
 
 /** Generic signed int8 multiply-accumulate primitive. */
-class NNMac extends Component {
+class Mac extends Component {
   val io = new Bundle {
     val lhs = in SInt(8 bits)
     val rhs = in SInt(8 bits)

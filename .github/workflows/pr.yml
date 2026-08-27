@@ -1,0 +1,42 @@
+name: pull-request
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install ruff numpy
+      - run: sudo apt-get update && sudo apt-get install -y clang-format verilator
+      - run: python3 tests/data/download.py all
+      - run: python3 tests/unit/compiler/compiler_test.py
+      - run: python3 tests/unit/transformer_ops/transformer_ops_test.py
+      - run: ruff check sw tests scripts
+      - run: python3 scripts/check_markdown_links.py
+      - run: python3 scripts/check_backend_isolation.py
+      - run: make components BACKEND=verilog TOOL=mill WAVE=n
+      - run: make -C tests/unit component-network BACKEND=verilog TOOL=mill
+      - run: make networks BACKEND=verilog TOOL=mill WAVE=n
+
+  scala-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        backend: [chisel, spinal]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: sudo apt-get update && sudo apt-get install -y verilator
+      - uses: coursier/cache-action@v6
+      - run: curl -L https://github.com/com-lihaoyi/mill/releases/download/1.1.2/1.1.2 -o /usr/local/bin/mill && chmod +x /usr/local/bin/mill
+      - run: make -C hw/${{ matrix.backend }} DESIGN=operators TOOL=mill rtl

@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Buffered row-major image-to-window adapter with ready/valid backpressure. */
-class NNTensorWindowBuffer(
+class TensorWindowBuffer(
     imageWidth: Int = 5,
     imageHeight: Int = 4,
     kernelSize: Int = 3,

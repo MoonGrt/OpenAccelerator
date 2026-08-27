@@ -3,7 +3,7 @@ package operators.cnn
 import chisel3._
 
 /** One combinational signed-int8 2x2 max/average pooling cell. */
-class NNPool2x2 extends RawModule {
+class Pool2D extends RawModule {
   val a = IO(Input(SInt(8.W)))
   val b = IO(Input(SInt(8.W)))
   val c = IO(Input(SInt(8.W)))

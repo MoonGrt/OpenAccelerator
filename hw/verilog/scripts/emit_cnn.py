@@ -42,7 +42,8 @@ def main() -> int:
         parser.error(f"invalid CNN mapping {mapping!r}")
 
     input_buffer = next(
-        item for item in structure["buffers"]
+        item
+        for item in structure["buffers"]
         if item["tensor"] == structure["tensor_storage"][str(ir["input_tensor"])]
     )
     output_node = next(node for node in nodes if node["output"] == ir["output_tensor"])
@@ -50,10 +51,26 @@ def main() -> int:
 
     lines = [
         f"// Generated {mapping} CNN mapping for {ir['name']}; do not edit.",
+        "// Compiler-validated tensor bounds use uniform integer descriptors.",
+        "/* verilator lint_off WIDTH */",
+        "/* verilator lint_off UNUSED */",
+        "// The generated package and its only consumer intentionally share one file.",
+        "/* verilator lint_off DECLFILENAME */",
         "package OpenAccelCnnPkg;",
-        "  localparam logic signed [7:0] OA_GELU [0:255] = '{" +
-        ", ".join(literal8(value) for value in ir["gelu_q4_lut"]) + "};",
+        "  localparam logic signed [7:0] OA_GELU [0:255] = '{"
+        + ", ".join(literal8(value) for value in ir["gelu_q4_lut"])
+        + "};",
+        "  localparam logic signed [7:0] OA_SIGMOID [0:255] = '{"
+        + ", ".join(literal8(value) for value in ir["sigmoid_q7_lut"])
+        + "};",
+        "  localparam logic signed [7:0] OA_TANH [0:255] = '{"
+        + ", ".join(literal8(value) for value in ir["tanh_q7_lut"])
+        + "};",
+        "  localparam logic signed [7:0] OA_SILU [0:255] = '{"
+        + ", ".join(literal8(value) for value in ir["silu_q4_lut"])
+        + "};",
         "endpackage",
+        "/* verilator lint_on DECLFILENAME */",
         "",
         "module OpenAccelNetwork (",
         "  input wire clk, input wire reset, input wire enable,",
@@ -89,8 +106,12 @@ def main() -> int:
     ]
     pbase = [parameters[index]["element_offset"] for index in range(len(parameters))]
     pcount = [parameters[index]["count"] for index in range(len(parameters))]
-    psigned = [0 if parameters[index]["dtype"] == "uint8" else 1 for index in range(len(parameters))]
-    pwidth = [4 if parameters[index]["dtype"] == "int32-le" else 1 for index in range(len(parameters))]
+    psigned = [
+        0 if parameters[index]["dtype"] == "uint8" else 1 for index in range(len(parameters))
+    ]
+    pwidth = [
+        4 if parameters[index]["dtype"] == "int32-le" else 1 for index in range(len(parameters))
+    ]
     lines += [
         f"  localparam integer OA_P_BASE [0:OA_PARAM_COUNT-1] = '{{{', '.join(map(str, pbase))}}};",
         f"  localparam integer OA_P_COUNT [0:OA_PARAM_COUNT-1] = '{{{', '.join(map(str, pcount))}}};",
@@ -129,7 +150,17 @@ def main() -> int:
         kernel = attrs.get("kernel", [1, 1])
         stride = attrs.get("stride", [1, 1])
         padding = attrs.get("padding", [0, 0])
+        dilation = attrs.get("dilation", [1, 1])
+        starts = (attrs.get("starts", []) + [0, 0, 0])[:3]
+        steps = (attrs.get("steps", []) + [1, 1, 1])[:3]
+        scale = attrs.get("scale", [1, 1])
         shift_pid = (node.get("requantize") or {}).get("shift")
+        if shift_pid is None:
+            shift_pid = node.get("parameters", {}).get("shift")
+        weight_base = parameter_base(node, "weight")
+        if weight_base < 0:
+            weight_base = parameter_base(node, "multiplier")
+        requantize = node.get("requantize") or {}
         return {
             "op": next(item["opcode"] for item in ir["nodes"] if item["index"] == node["index"]),
             "in0_base": node["input_bases"][0],
@@ -138,14 +169,41 @@ def main() -> int:
             "in0_elements": in0["elements"],
             "in1_elements": in1["elements"] if in1 else 0,
             "out_elements": out["elements"],
-            "in_d0": in_d[0], "in_d1": in_d[1], "in_d2": in_d[2],
-            "out_d0": out_d[0], "out_d1": out_d[1], "out_d2": out_d[2],
-            "kernel_h": kernel[0], "kernel_w": kernel[1],
-            "stride_h": stride[0], "stride_w": stride[1],
-            "padding_h": padding[0], "padding_w": padding[1],
+            "in_rank": len(in0["shape"]),
+            "in_d0": in_d[0],
+            "in_d1": in_d[1],
+            "in_d2": in_d[2],
+            "out_d0": out_d[0],
+            "out_d1": out_d[1],
+            "out_d2": out_d[2],
+            "kernel_h": kernel[0],
+            "kernel_w": kernel[1],
+            "stride_h": stride[0],
+            "stride_w": stride[1],
+            "padding_h": padding[0],
+            "padding_w": padding[1],
+            "dilation_h": dilation[0],
+            "dilation_w": dilation[1],
+            "pad_top": padding[0],
+            "pad_bottom": padding[1] if len(padding) > 2 else padding[0],
+            "pad_left": padding[2] if len(padding) > 2 else padding[1],
+            "pad_right": padding[3] if len(padding) > 3 else padding[1],
+            "start0": starts[0],
+            "start1": starts[1],
+            "start2": starts[2],
+            "step0": steps[0],
+            "step1": steps[1],
+            "step2": steps[2],
+            "scale_h": scale[0],
+            "scale_w": scale[1],
+            "axis": attrs.get("axis", -1),
             "groups": attrs.get("groups", 1),
             "parameter": attrs.get("parameter", attrs.get("output_scale", 0)),
-            "weight_base": parameter_base(node, "weight"),
+            "constant": attrs.get("value", 0),
+            "rq_multiplier": requantize.get("multiplier", 0),
+            "rq_right_shift": requantize.get("right_shift", 0),
+            "rq_divisor": requantize.get("divisor", 0),
+            "weight_base": weight_base,
             "bias_base": parameter_base(node, "bias"),
             "shift_base": parameters[shift_pid]["element_offset"] if shift_pid is not None else -1,
             "output_int32": 1 if out["dtype"] == "int32" else 0,
@@ -161,29 +219,37 @@ def main() -> int:
 
     if mapping == "structural":
         for node in nodes:
-            engine_specs.append({
-                "name": node["instance"],
-                "nodes": [node],
-                "start": ready_expression(node),
-                "selected": str(node["index"]),
-                "family": node["family"],
-            })
+            engine_specs.append(
+                {
+                    "name": node["instance"],
+                    "nodes": [node],
+                    "start": ready_expression(node),
+                    "selected": str(node["index"]),
+                    "family": node["family"],
+                }
+            )
     else:
         for engine in structure["shared_engines"]:
             family_nodes = [node for node in nodes if node["family"] == engine["family"]]
-            engine_specs.append({
-                "name": engine["instance"],
-                "nodes": family_nodes,
-                "family": engine["family"],
-                "shared": True,
-            })
+            engine_specs.append(
+                {
+                    "name": engine["instance"],
+                    "nodes": family_nodes,
+                    "family": engine["family"],
+                    "shared": True,
+                }
+            )
         for node in nodes:
             if node["family"] == "view":
-                engine_specs.append({
-                    "name": node["instance"], "nodes": [node],
-                    "start": ready_expression(node), "selected": str(node["index"]),
-                    "family": "view",
-                })
+                engine_specs.append(
+                    {
+                        "name": node["instance"],
+                        "nodes": [node],
+                        "start": ready_expression(node),
+                        "selected": str(node["index"]),
+                        "family": "view",
+                    }
+                )
 
     def emit_config_assign(prefix: str, config: dict) -> list[str]:
         result = []
@@ -203,7 +269,7 @@ def main() -> int:
                 f"  integer {name}_candidate;",
                 f"  integer {name}_active;",
                 f"  wire {name}_start;",
-                f"  always @(*) begin",
+                "  always @(*) begin",
                 f"    {name}_candidate = -1;",
             ]
             for node in reversed(spec["nodes"]):
@@ -227,10 +293,14 @@ def main() -> int:
             f"  wire signed [31:0] {name}_activation_data0 = tensor_storage[{name}_activation_address0];",
             f"  wire signed [31:0] {name}_activation_data1 = tensor_storage[{name}_activation_address1];",
             f"  wire [31:0] {name}_weight_address, {name}_bias_address;",
+            f"  wire [31:0] {name}_shift_address;",
             f"  wire signed [31:0] {name}_weight_data = parameters[{name}_weight_address];",
             f"  wire signed [31:0] {name}_bias_data = parameters[{name}_bias_address];",
             f"  wire [7:0] {name}_gelu_index;",
-            f"  wire signed [7:0] {name}_gelu_data = OA_GELU[{name}_gelu_index];",
+            f"  wire signed [7:0] {name}_gelu_data = "
+            f"{name}_op == 27 ? OA_SIGMOID[{name}_gelu_index] : "
+            f"({name}_op == 28 ? OA_TANH[{name}_gelu_index] : "
+            f"({name}_op == 29 ? OA_SILU[{name}_gelu_index] : OA_GELU[{name}_gelu_index]));",
             f"  wire {name}_write_valid;",
             f"  wire [31:0] {name}_write_address;",
             f"  wire signed [31:0] {name}_write_data;",
@@ -240,7 +310,11 @@ def main() -> int:
             width = kind if key == "output_int32" else f"{kind} signed [31:0]"
             lines.append(f"  {width} {name}_{key};")
         if shared:
-            lines += ["  reg _unused_" + name + ";", "  always @(*) begin", f"    _unused_{name} = 0;"]
+            lines += [
+                "  reg _unused_" + name + ";",
+                "  always @(*) begin",
+                f"    _unused_{name} = 0;",
+            ]
             defaults = {key: 0 for key in configs[spec["nodes"][0]["index"]]}
             defaults["weight_base"] = defaults["bias_base"] = defaults["shift_base"] = -1
             lines += emit_config_assign(name, defaults)
@@ -256,11 +330,51 @@ def main() -> int:
                 lines.append(f"  assign {name}_{key} = {literal};")
 
         connection_keys = [
-            "op", "in0_base", "in1_base", "out_base", "in0_elements",
-            "in1_elements", "out_elements", "in_d0", "in_d1", "in_d2",
-            "out_d0", "out_d1", "out_d2", "kernel_h", "kernel_w",
-            "stride_h", "stride_w", "padding_h", "padding_w", "groups",
-            "parameter", "weight_base", "bias_base", "shift_base", "output_int32",
+            "op",
+            "in0_base",
+            "in1_base",
+            "out_base",
+            "in0_elements",
+            "in1_elements",
+            "out_elements",
+            "in_d0",
+            "in_d1",
+            "in_d2",
+            "out_d0",
+            "out_d1",
+            "out_d2",
+            "in_rank",
+            "kernel_h",
+            "kernel_w",
+            "stride_h",
+            "stride_w",
+            "padding_h",
+            "padding_w",
+            "dilation_h",
+            "dilation_w",
+            "pad_top",
+            "pad_bottom",
+            "pad_left",
+            "pad_right",
+            "start0",
+            "start1",
+            "start2",
+            "step0",
+            "step1",
+            "step2",
+            "scale_h",
+            "scale_w",
+            "axis",
+            "groups",
+            "parameter",
+            "constant",
+            "rq_multiplier",
+            "rq_right_shift",
+            "rq_divisor",
+            "weight_base",
+            "bias_base",
+            "shift_base",
+            "output_int32",
         ]
         lines += [
             f"  OpenAccelCnnNode #(.NODE_INDEX({spec['nodes'][0]['index']}), "
@@ -277,7 +391,8 @@ def main() -> int:
             f"    .activation_address1({name}_activation_address1), .activation_data1({name}_activation_data1),",
             f"    .weight_address({name}_weight_address), .weight_data({name}_weight_data),",
             f"    .bias_address({name}_bias_address), .bias_data({name}_bias_data),",
-            f"    .requant_shift({name}_shift_base < 0 ? 6'd0 : parameters[{name}_shift_base][5:0]),",
+            f"    .shift_address({name}_shift_address),",
+            f"    .requant_shift({name}_shift_base < 0 ? 6'd0 : parameters[{name}_shift_address][5:0]),",
             f"    .gelu_index({name}_gelu_index), .gelu_data({name}_gelu_data),",
             f"    .write_valid({name}_write_valid), .write_address({name}_write_address),",
             f"    .write_data({name}_write_data)",
@@ -357,6 +472,8 @@ def main() -> int:
         "    end",
         "  end",
         "endmodule",
+        "/* verilator lint_on UNUSED */",
+        "/* verilator lint_on WIDTH */",
         "",
     ]
     args.output.parent.mkdir(parents=True, exist_ok=True)

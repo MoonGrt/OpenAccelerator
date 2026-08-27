@@ -3,7 +3,7 @@ package operators.tensor
 import spinal.core._
 
 /** Flatten is a shape-only operation; payload and backpressure pass through. */
-class NNFlatten extends Component {
+class Flatten extends Component {
   val io = new Bundle {
     val inputValid = in Bool()
     val inputReady = out Bool()

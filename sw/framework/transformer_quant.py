@@ -33,16 +33,17 @@ class TransformerQuantMixin:
 
         maximum = float(module.weight.detach().abs().max())
         fraction_bits = (
-            7
-            if maximum <= 0
-            else max(0, min(15, int(math.floor(math.log2(127 / maximum)))))
+            7 if maximum <= 0 else max(0, min(15, int(math.floor(math.log2(127 / maximum)))))
         )
         scale = 1 << fraction_bits
-        quantized = torch.clamp(
-            torch.round(module.weight * scale),
-            -127,
-            127,
-        ) / scale
+        quantized = (
+            torch.clamp(
+                torch.round(module.weight * scale),
+                -127,
+                127,
+            )
+            / scale
+        )
         return module.weight + (quantized - module.weight).detach()
 
     def _conv2d(self, value, module):
@@ -78,9 +79,9 @@ class TransformerQuantMixin:
             torch.floor(torch.sqrt(variance.float())).to(torch.int64),
             min=1,
         )
-        normalized = torch.trunc(
-            difference.float() * 16 / denominator.unsqueeze(-1)
-        ).to(torch.int64)
+        normalized = torch.trunc(difference.float() * 16 / denominator.unsqueeze(-1)).to(
+            torch.int64
+        )
         normalized = torch.clamp(normalized, -128, 127)
 
         gamma = torch.clamp(
@@ -109,14 +110,15 @@ class TransformerQuantMixin:
             0,
             255,
         )
-        exponent = torch.floor(
-            torch.exp(-difference.float() / 16) * 32767 + 0.5
-        ).to(torch.int64)
+        exponent = torch.floor(torch.exp(-difference.float() / 16) * 32767 + 0.5).to(torch.int64)
         total = exponent.sum(dim=-1, keepdim=True)
-        exact = torch.clamp(
-            (exponent * 128 + total // 2) // total,
-            0,
-            127,
-        ).float() / 128
+        exact = (
+            torch.clamp(
+                (exponent * 128 + total // 2) // total,
+                0,
+                127,
+            ).float()
+            / 128
+        )
         differentiable = torch.softmax(value, dim=-1)
         return differentiable + (exact - differentiable).detach()

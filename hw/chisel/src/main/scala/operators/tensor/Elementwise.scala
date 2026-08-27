@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /** Generic signed-int8 elementwise arithmetic with an int32 result. */
-class NNElementwise extends RawModule {
+class Elementwise extends RawModule {
   val lhs = IO(Input(SInt(8.W)))
   val rhs = IO(Input(SInt(8.W)))
   val mode = IO(Input(UInt(2.W)))

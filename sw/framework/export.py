@@ -10,7 +10,6 @@ from pathlib import Path
 
 import numpy as np
 
-
 FRAMEWORK_ROOT = Path(__file__).resolve().parent
 REPOSITORY_ROOT = FRAMEWORK_ROOT.parents[1]
 sys.path[:0] = [
@@ -24,10 +23,9 @@ from config import (  # noqa: E402
     validate_artifacts,
     validate_network,
 )
-from fixed import infer, load_parameters, quantize_images  # noqa: E402
 from dataset import first_index_per_class, load_split  # noqa: E402
+from fixed import infer, load_parameters, quantize_images  # noqa: E402
 from model_io import load_npz  # noqa: E402
-
 
 PARAMETER_DTYPES = {
     "int8": np.int8,
@@ -55,6 +53,51 @@ def digest_bytes(value: bytes) -> str:
 def quantize_symmetric(value, bits):
     scaled = np.rint(value * (1 << bits))
     return np.clip(scaled, -127, 127).astype(np.int8)
+
+
+def round_away(value):
+    """Round real values to nearest integers, with ties away from zero."""
+    source = np.asarray(value, dtype=np.float64)
+    return np.where(source < 0, np.ceil(source - 0.5), np.floor(source + 0.5))
+
+
+def quantize_batch_norm(node, specifications, state, input_fraction_bits):
+    """Fold inference BatchNorm statistics into integer affine parameters."""
+    bindings = node["parameters"]
+    multiplier_spec = specifications[bindings["multiplier"]]
+    suffix = ".integer_multiplier"
+    if not multiplier_spec["name"].endswith(suffix):
+        raise ValueError(f"invalid BatchNorm parameter name {multiplier_spec['name']}")
+    prefix = multiplier_spec["name"][: -len(suffix)]
+    mean = np.asarray(state[prefix + ".running_mean"], dtype=np.float64)
+    variance = np.asarray(state[prefix + ".running_var"], dtype=np.float64)
+    gamma = np.asarray(state.get(prefix + ".weight", np.ones_like(mean)), dtype=np.float64)
+    beta = np.asarray(state.get(prefix + ".bias", np.zeros_like(mean)), dtype=np.float64)
+    scale = gamma / np.sqrt(variance + float(node["attrs"]["source_epsilon"]))
+    offset = beta - scale * mean
+
+    multipliers = np.empty_like(mean, dtype=np.int64)
+    biases = np.empty_like(mean, dtype=np.int64)
+    shifts = np.empty_like(mean, dtype=np.uint8)
+    for channel, (channel_scale, channel_offset) in enumerate(zip(scale, offset)):
+        for shift in range(24, -1, -1):
+            multiplier = int(round_away(channel_scale * (1 << shift)))
+            bias = int(round_away(channel_offset * (1 << (input_fraction_bits + shift))))
+            if (
+                np.iinfo(np.int32).min <= multiplier <= np.iinfo(np.int32).max
+                and np.iinfo(np.int32).min <= bias <= np.iinfo(np.int32).max
+            ):
+                multipliers[channel] = multiplier
+                biases[channel] = bias
+                shifts[channel] = shift
+                break
+        else:
+            raise OverflowError(f"BatchNorm channel {channel} cannot be represented as int32")
+    return {
+        bindings["multiplier"]: multipliers.astype("<i4"),
+        bindings["bias"]: biases.astype("<i4"),
+        bindings["shift"]: shifts,
+    }
 
 
 def parse_arguments():
@@ -90,9 +133,7 @@ def parameter_owners(config):
 
 
 def quantize_parameters(config, state):
-    specifications = {
-        item["id"]: item for item in config["parameter_tensors"]
-    }
+    specifications = {item["id"]: item for item in config["parameter_tensors"]}
     owners = parameter_owners(config)
     tensor_fraction_bits = {"input": 7}
     for node in config["nodes"]:
@@ -100,6 +141,11 @@ def quantize_parameters(config, state):
 
     values = {}
     weight_fraction_bits = {}
+
+    for node in config["nodes"]:
+        if node["op"] == "batch_norm2d":
+            input_bits = tensor_fraction_bits[node["inputs"][0]]
+            values.update(quantize_batch_norm(node, specifications, state, input_bits))
 
     # A weight tensor establishes the scale later used by its bias and shift.
     for parameter_id, specification in specifications.items():
@@ -117,17 +163,11 @@ def quantize_parameters(config, state):
 
         owner = owners.get(parameter_id)
         name = specification["name"]
-        if (
-            owner is not None
-            and owner[1] == "bias"
-            and owner[0]["op"] in WEIGHTED_OPERATIONS
-        ):
+        if owner is not None and owner[1] == "bias" and owner[0]["op"] in WEIGHTED_OPERATIONS:
             node = owner[0]
             input_bits = tensor_fraction_bits[node["inputs"][0]]
             weight_bits = weight_fraction_bits[node["name"]]
-            quantized = np.rint(
-                state[name] * (1 << (input_bits + weight_bits))
-            ).astype(np.int64)
+            quantized = np.rint(state[name] * (1 << (input_bits + weight_bits))).astype(np.int64)
             if np.any(quantized < np.iinfo(np.int32).min) or np.any(
                 quantized > np.iinfo(np.int32).max
             ):
@@ -158,9 +198,7 @@ def quantize_parameters(config, state):
         else:
             values[parameter_id] = quantize_symmetric(state[name], 4)
 
-        values[parameter_id] = values[parameter_id].reshape(
-            specification["shape"]
-        )
+        values[parameter_id] = values[parameter_id].reshape(specification["shape"])
 
     return specifications, values
 
@@ -175,9 +213,7 @@ def build_parameter_blob(specifications, values):
 
         offset = len(blob)
         dtype = PARAMETER_DTYPES[specification["dtype"]]
-        payload = (
-            np.asarray(values[parameter_id], dtype=dtype).reshape(-1).tobytes()
-        )
+        payload = np.asarray(values[parameter_id], dtype=dtype).reshape(-1).tobytes()
         blob.extend(payload)
         records.append(
             {
@@ -193,11 +229,7 @@ def floating_accuracy(model, images, labels, torch):
     predictions = []
     with torch.no_grad():
         for start in range(0, len(images), 256):
-            batch = (
-                torch.from_numpy(images[start : start + 256].copy())
-                .float()
-                / 255
-            )
+            batch = torch.from_numpy(images[start : start + 256].copy()).float() / 255
             predictions.append(model(batch).argmax(1).cpu().numpy())
     return float(np.mean(np.concatenate(predictions) == labels))
 
@@ -217,10 +249,7 @@ def main():
         raise SystemExit("export requires a schema-v2 network configuration")
 
     model = load_npz(build_model(), model_path).eval()
-    state = {
-        name: value.detach().cpu().numpy()
-        for name, value in model.state_dict().items()
-    }
+    state = {name: value.detach().cpu().numpy() for name, value in model.state_dict().items()}
     specifications, values = quantize_parameters(config, state)
     blob, records = build_parameter_blob(specifications, values)
 
@@ -254,9 +283,7 @@ def main():
 
     # Write a provisional manifest so the common loader can consume the blob.
     manifest_path = output / "manifest.json"
-    manifest_path.write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n"
-    )
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     parameters = load_parameters(config, output)
     logits = infer(quantized_images, config, parameters)
     quantized_accuracy = float(np.mean(logits.argmax(1) == labels))
@@ -272,13 +299,9 @@ def main():
         f"int8={quantized_accuracy:.4%} blob={len(blob)} bytes"
     )
     if float_accuracy < args.float_threshold:
-        raise SystemExit(
-            f"float accuracy below {args.float_threshold:.2%}"
-        )
+        raise SystemExit(f"float accuracy below {args.float_threshold:.2%}")
     if quantized_accuracy < args.quant_threshold:
-        raise SystemExit(
-            f"PTQ accuracy below {args.quant_threshold:.2%}; QAT is required"
-        )
+        raise SystemExit(f"PTQ accuracy below {args.quant_threshold:.2%}; QAT is required")
 
 
 if __name__ == "__main__":

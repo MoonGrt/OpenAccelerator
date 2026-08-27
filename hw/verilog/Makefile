@@ -1,43 +1,35 @@
 OPENACCEL_HOME ?= $(abspath ../..)
 -include $(OPENACCEL_HOME)/.config
 WAVE ?= $(CONFIG_WAVE)
-DESIGN ?= cnn
-TPU_TILE_M ?= 4
-TPU_TILE_N ?= 4
-TPU_GRID_M ?= 2
-TPU_GRID_N ?= 2
-TPU_MAX_K ?= 32
+DESIGN ?= systolic-array
+ARRAY_TILE_M ?= 4
+ARRAY_TILE_N ?= 4
+ARRAY_GRID_M ?= 2
+ARRAY_GRID_N ?= 2
+ARRAY_MAX_K ?= 32
 BUILD := ../build
+BACKEND_NAME := verilog
 RTL_ROOT := $(BUILD)/rtl/verilog
-ALL_RTL_SOURCES := $(shell find vsrc -type f -name '*.sv' | sort)
+ALL_RTL_SOURCES := $(shell find src/main/systemverilog -type f -name '*.sv' | sort)
 WAVE_DIR := $(BUILD)/wave/verilog
 NETWORK_HASH ?=
 NETWORK_IR ?=
 NETWORK_ARRAY_M ?= 4
 NETWORK_ARRAY_N ?= 4
 NETWORK_ARRAY_MAX_K ?= 32
+COMPONENT ?= DotProduct
+COMPONENT_DATA_WIDTH ?= 8
+COMPONENT_ACC_WIDTH ?= 32
 
-ifeq ($(DESIGN),tpu)
-TOP := TPU
+ifeq ($(DESIGN),systolic-array)
+TOP := TiledSystolicArray
 DRIVER := $(OPENACCEL_HOME)/hw/common/tests/systolic_array/systolic_array_main.cpp
-SHAPE_KEY := tm$(TPU_TILE_M)tn$(TPU_TILE_N)gm$(TPU_GRID_M)gn$(TPU_GRID_N)k$(TPU_MAX_K)
-VERILATOR_PARAMS := -GTILE_M=$(TPU_TILE_M) -GTILE_N=$(TPU_TILE_N) -GGRID_M=$(TPU_GRID_M) -GGRID_N=$(TPU_GRID_N) -GMAX_K=$(TPU_MAX_K)
-DRIVER_FLAGS := -CFLAGS "-DTPU_TILE_M=$(TPU_TILE_M) -DTPU_TILE_N=$(TPU_TILE_N) -DTPU_GRID_M=$(TPU_GRID_M) -DTPU_GRID_N=$(TPU_GRID_N) -DTPU_MAX_K=$(TPU_MAX_K)"
-RTL_SOURCES := vsrc/accel/tpu.sv vsrc/compute/array/SystolicArray.sv
-else ifeq ($(DESIGN),cnn)
-TOP := LeNet5
-DRIVER := $(OPENACCEL_HOME)/tests/cnn/LeNet5/src/legacy_main.cpp
-SHAPE_KEY := fixed
-VERILATOR_PARAMS :=
-DRIVER_FLAGS :=
-RTL_SOURCES := vsrc/accel/cnn.sv \
-  vsrc/compute/primitive/Activation.sv \
-  vsrc/compute/tile/ConvTile.sv \
-  vsrc/memory/local/WindowBuffer.sv \
-  vsrc/misc/MaxMin.sv \
-  vsrc/misc/StreamMap.sv \
-  vsrc/operators/cnn/Fullconnect.sv \
-  vsrc/operators/cnn/Pool.sv
+SHAPE_KEY := tm$(ARRAY_TILE_M)tn$(ARRAY_TILE_N)gm$(ARRAY_GRID_M)gn$(ARRAY_GRID_N)k$(ARRAY_MAX_K)
+VERILATOR_PARAMS := -GTILE_M=$(ARRAY_TILE_M) -GTILE_N=$(ARRAY_TILE_N) -GGRID_M=$(ARRAY_GRID_M) -GGRID_N=$(ARRAY_GRID_N) -GMAX_K=$(ARRAY_MAX_K)
+DRIVER_FLAGS := -CFLAGS "-DARRAY_TILE_M=$(ARRAY_TILE_M) -DARRAY_TILE_N=$(ARRAY_TILE_N) -DARRAY_GRID_M=$(ARRAY_GRID_M) -DARRAY_GRID_N=$(ARRAY_GRID_N) -DARRAY_MAX_K=$(ARRAY_MAX_K)"
+RTL_SOURCES := src/main/systemverilog/accel/TiledSystolicArray.sv \
+  src/main/systemverilog/compute/array/SystolicArray.sv \
+  src/main/systemverilog/compute/array/SystolicPe.sv
 else ifeq ($(DESIGN),network-generic)
 ifeq ($(strip $(NETWORK_HASH)),)
 $(error NETWORK_HASH is required for DESIGN=network-generic)
@@ -50,9 +42,11 @@ DRIVER :=
 SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
-RTL_SOURCES := vsrc/accel/network.sv \
-  vsrc/compute/array/MatMulEngine.sv \
-  vsrc/compute/array/SystolicArray.sv
+RTL_SOURCES := src/main/systemverilog/accel/OpenAccelNetwork.sv \
+  src/main/systemverilog/memory/ParameterStore.sv \
+  src/main/systemverilog/compute/array/MatMulEngine.sv \
+  src/main/systemverilog/compute/array/SystolicArray.sv \
+  src/main/systemverilog/compute/array/SystolicPe.sv
 else ifneq ($(filter $(DESIGN),network-structural network-shared),)
 ifeq ($(strip $(NETWORK_HASH)),)
 $(error NETWORK_HASH is required for $(DESIGN))
@@ -67,52 +61,76 @@ VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
 CNN_MAPPING := $(patsubst network-%,%,$(DESIGN))
 NETWORK_STRUCTURE := $(dir $(NETWORK_IR))/network_structure.json
-RTL_SOURCES := vsrc/accel/CnnNodeEngine.sv \
-  vsrc/compute/array/MatMulEngine.sv \
-  vsrc/compute/array/SystolicArray.sv
+RTL_SOURCES := src/main/systemverilog/accel/OpenAccelCnnNode.sv \
+  src/main/systemverilog/compute/array/MatMulEngine.sv \
+  src/main/systemverilog/compute/array/SystolicArray.sv \
+  src/main/systemverilog/compute/array/SystolicPe.sv
 else ifeq ($(DESIGN),matmul-engine)
 TOP := MatMulEngine
 DRIVER := $(OPENACCEL_HOME)/hw/common/tests/matmul_engine/matmul_engine_main.cpp
 SHAPE_KEY := m$(NETWORK_ARRAY_M)n$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)
 VERILATOR_PARAMS := -GROWS=$(NETWORK_ARRAY_M) -GCOLS=$(NETWORK_ARRAY_N) -GMAX_K=$(NETWORK_ARRAY_MAX_K)
 DRIVER_FLAGS := -CFLAGS "-DNETWORK_ARRAY_M=$(NETWORK_ARRAY_M) -DNETWORK_ARRAY_N=$(NETWORK_ARRAY_N) -DNETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)"
-RTL_SOURCES := vsrc/compute/array/MatMulEngine.sv \
-  vsrc/compute/array/SystolicArray.sv
+RTL_SOURCES := src/main/systemverilog/compute/array/MatMulEngine.sv \
+  src/main/systemverilog/compute/array/SystolicArray.sv \
+  src/main/systemverilog/compute/array/SystolicPe.sv
 else ifeq ($(DESIGN),operators)
 TOP := OperatorTestTop
-DRIVER := $(OPENACCEL_HOME)/hw/common/tests/operators/operators_main.cpp
+DRIVER := $(OPENACCEL_HOME)/hw/common/tests/operators/operators_main.cpp \
+  $(OPENACCEL_HOME)/hw/common/tests/operators/operator_tests.cpp
 SHAPE_KEY := fixed
 VERILATOR_PARAMS :=
 DRIVER_FLAGS :=
-RTL_SOURCES := vsrc/operators/OperatorTestTop.sv \
-  vsrc/compute/primitive/Mac.sv \
-  vsrc/compute/primitive/Requantize.sv \
-  vsrc/operators/activation/Activation.sv \
-  vsrc/operators/cnn/Pool2D.sv \
-  vsrc/operators/tensor/Elementwise.sv \
-  vsrc/memory/local/TensorWindowBuffer.sv \
-  vsrc/operators/cnn/Conv2D.sv \
-  vsrc/operators/cnn/DepthwiseConv2D.sv \
-  vsrc/operators/cnn/PointwiseConv2D.sv \
-  vsrc/operators/cnn/FullyConnected.sv \
-  vsrc/operators/cnn/GlobalAveragePool.sv \
-  vsrc/memory/local/StreamFIFO.sv \
-  vsrc/operators/tensor/Concat.sv \
-  vsrc/operators/tensor/Flatten.sv \
-  vsrc/operators/tensor/LayoutConvert.sv \
-  vsrc/operators/norm/LayerNorm.sv
+RTL_SOURCES := src/main/systemverilog/operators/OperatorTestTop.sv \
+  src/main/systemverilog/operators/PrimitiveTestTop.sv \
+  src/main/systemverilog/operators/CnnTestTop.sv \
+  src/main/systemverilog/operators/NormalizationTestTop.sv \
+  src/main/systemverilog/operators/TensorTestTop.sv \
+  src/main/systemverilog/operators/MemoryStreamTestTop.sv \
+  src/main/systemverilog/compute/primitive/Mac.sv \
+  src/main/systemverilog/compute/primitive/DotProduct.sv \
+  src/main/systemverilog/compute/primitive/Requantize.sv \
+  src/main/systemverilog/operators/activation/Activation.sv \
+  src/main/systemverilog/operators/activation/ActivationLut.sv \
+  src/main/systemverilog/operators/cnn/Pool2D.sv \
+  src/main/systemverilog/operators/tensor/Elementwise.sv \
+  src/main/systemverilog/memory/local/TensorWindowBuffer.sv \
+  src/main/systemverilog/operators/cnn/Conv2D.sv \
+  src/main/systemverilog/operators/cnn/DepthwiseConv2D.sv \
+  src/main/systemverilog/operators/cnn/PointwiseConv2D.sv \
+  src/main/systemverilog/operators/cnn/FullyConnected.sv \
+  src/main/systemverilog/operators/cnn/GlobalAveragePool.sv \
+  src/main/systemverilog/memory/local/StreamFIFO.sv \
+  src/main/systemverilog/operators/tensor/Concat.sv \
+  src/main/systemverilog/operators/tensor/Flatten.sv \
+  src/main/systemverilog/operators/tensor/LayoutConvert.sv \
+  src/main/systemverilog/operators/norm/LayerNorm.sv
+else ifeq ($(DESIGN),component)
+TOP := $(COMPONENT)
+DRIVER :=
+SHAPE_KEY := $(COMPONENT)-d$(COMPONENT_DATA_WIDTH)-a$(COMPONENT_ACC_WIDTH)
+WIDTH_ACC_COMPONENTS := DotProduct ConvolutionEngine PoolingEngine BatchNorm \
+  AffineLayerNorm Softmax ReduceEngine ElementwiseEngine
+WIDTH_COMPONENTS := ActivationLut Pad2D Slice Permute ResizeNearest2D \
+  TensorBuffer SkidBuffer StreamFork StreamArbiter
+VERILATOR_PARAMS := $(if $(filter $(COMPONENT),$(WIDTH_ACC_COMPONENTS)),\
+  -GDATA_WIDTH=$(COMPONENT_DATA_WIDTH) -GACC_WIDTH=$(COMPONENT_ACC_WIDTH),\
+  $(if $(filter $(COMPONENT),$(WIDTH_COMPONENTS)),-GDATA_WIDTH=$(COMPONENT_DATA_WIDTH),))
+DRIVER_FLAGS :=
+COMPONENT_SOURCE := $(shell find src/main/systemverilog -type f -name '$(COMPONENT).sv' | head -1)
+ifeq ($(strip $(COMPONENT_SOURCE)),)
+$(error Unknown SystemVerilog component $(COMPONENT))
+endif
+RTL_SOURCES := $(COMPONENT_SOURCE)
+ifeq ($(COMPONENT),ParameterStore)
+RTL_SOURCES := src/main/systemverilog/memory/ParameterStoreDefaults.sv $(COMPONENT_SOURCE)
+endif
 else
-$(error Unsupported DESIGN=$(DESIGN); use cnn, tpu, network-generic, network-structural, network-shared, matmul-engine, or operators)
+$(error Unsupported DESIGN=$(DESIGN); use systolic-array, network-generic, network-structural, network-shared, matmul-engine, or operators)
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
-RTL_FILES := $(patsubst vsrc/%,$(RTL_DIR)/%,$(RTL_SOURCES))
-TRACE_MODE := $(if $(filter y,$(WAVE)),trace,notrace)
-CACHE_DIR := $(BUILD)/verilated/verilog/$(DESIGN)/$(SHAPE_KEY)/$(TRACE_MODE)
-OBJ := $(CACHE_DIR)/obj
-SIM := $(OBJ)/V$(TOP)
-TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
-TRACE_ARG := $(if $(filter y,$(WAVE)),$(abspath $(WAVE_DIR)/$(TOP).vcd),)
+RTL_FILES := $(patsubst src/main/systemverilog/%,$(RTL_DIR)/%,$(RTL_SOURCES))
 
 ifeq ($(DESIGN),network-generic)
 DESCRIPTOR := $(RTL_DIR)/OpenAccelDescriptorPkg.sv
@@ -133,23 +151,18 @@ else
 rtl: $(RTL_FILES)
 endif
 
-$(RTL_DIR)/%: vsrc/%
+$(RTL_DIR)/%: src/main/systemverilog/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(SIM): $(RTL_FILES) $(DRIVER) Makefile
-	verilator --lint-only -Wall -Wno-fatal -Wno-UNUSED -Wno-BLKSEQ \
-	  --top-module $(TOP) $(VERILATOR_PARAMS) $(RTL_FILES)
-	@rm -rf $(CACHE_DIR)
-	@mkdir -p $(OBJ)
-	verilator --cc --exe --build $(TRACE_FLAGS) -Wall -Wno-fatal -Wno-UNUSED -Wno-BLKSEQ \
-	  --top-module $(TOP) $(VERILATOR_PARAMS) -Mdir $(OBJ) $(RTL_FILES) $(DRIVER) $(DRIVER_FLAGS)
+RTL_PREREQUISITE := $(RTL_FILES)
+SIM_RTL = $(RTL_FILES)
+include ../common/verilator.mk
 
-verilate: $(SIM)
-	@if [ "$(WAVE)" = y ]; then mkdir -p $(WAVE_DIR); else rm -rf $(WAVE_DIR); fi
-	$(SIM) $(OPENACCEL_HOME) $(TRACE_ARG)
+component: rtl
+	verilator --lint-only $(VERILATOR_LINT_FLAGS) $(VERILATOR_PARAMS) --top-module $(TOP) $(SIM_RTL)
 
 clean:
 	rm -rf $(RTL_ROOT) $(BUILD)/verilated/verilog $(WAVE_DIR)
 
-.PHONY: rtl verilate clean
+.PHONY: rtl verilate component clean

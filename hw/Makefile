@@ -7,16 +7,19 @@ DESIGN ?= auto
 TOOL ?= $(if $(CONFIG_SBT),sbt,mill)
 WAVE ?= $(CONFIG_WAVE)
 GTKWAVE ?= gtkwave
-TPU_TILE_M ?= 4
-TPU_TILE_N ?= 4
-TPU_GRID_M ?= 2
-TPU_GRID_N ?= 2
-TPU_MAX_K ?= 32
-TPU_PARAMS := TPU_TILE_M=$(TPU_TILE_M) TPU_TILE_N=$(TPU_TILE_N) TPU_GRID_M=$(TPU_GRID_M) TPU_GRID_N=$(TPU_GRID_N) TPU_MAX_K=$(TPU_MAX_K)
+ARRAY_TILE_M ?= 4
+ARRAY_TILE_N ?= 4
+ARRAY_GRID_M ?= 2
+ARRAY_GRID_N ?= 2
+ARRAY_MAX_K ?= 32
+ARRAY_PARAMS := ARRAY_TILE_M=$(ARRAY_TILE_M) ARRAY_TILE_N=$(ARRAY_TILE_N) ARRAY_GRID_M=$(ARRAY_GRID_M) ARRAY_GRID_N=$(ARRAY_GRID_N) ARRAY_MAX_K=$(ARRAY_MAX_K)
 NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
 NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
 NETWORK_ARRAY_PARAMS := NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)
+COMPONENT ?= DotProduct
+COMPONENT_DATA_WIDTH ?= 8
+COMPONENT_ACC_WIDTH ?= 32
 
 ifeq ($(BACKEND),auto)
   ifeq ($(CONFIG_CHISEL),y)
@@ -31,7 +34,7 @@ else
 endif
 
 ifeq ($(DESIGN),auto)
-  ACCEL_DESIGN := cnn
+  ACCEL_DESIGN := systolic-array
 else
   ACCEL_DESIGN := $(DESIGN)
 endif
@@ -39,18 +42,18 @@ endif
 ifneq ($(filter $(HDL_BACKEND),verilog chisel spinal),$(HDL_BACKEND))
 $(error Unsupported BACKEND=$(BACKEND))
 endif
-ifneq ($(filter $(ACCEL_DESIGN),cnn tpu),$(ACCEL_DESIGN))
+ifneq ($(filter $(ACCEL_DESIGN),systolic-array),$(ACCEL_DESIGN))
 $(error Unsupported DESIGN=$(DESIGN))
 endif
 
 rtl:
-	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(TPU_PARAMS) rtl
+	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(ARRAY_PARAMS) rtl
 
 verilate:
-	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(TPU_PARAMS) verilate
+	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(ARRAY_PARAMS) verilate
 
 run:
-	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(TPU_PARAMS) verilate
+	$(MAKE) -C $(HDL_BACKEND) DESIGN=$(ACCEL_DESIGN) TOOL=$(TOOL) WAVE=$(WAVE) $(ARRAY_PARAMS) verilate
 
 operator-test:
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=operators TOOL=$(TOOL) WAVE=n verilate
@@ -58,8 +61,12 @@ operator-test:
 matmul-test:
 	$(MAKE) -C $(HDL_BACKEND) DESIGN=matmul-engine TOOL=$(TOOL) WAVE=n $(NETWORK_ARRAY_PARAMS) verilate
 
+component:
+	$(MAKE) -C $(HDL_BACKEND) DESIGN=component COMPONENT=$(COMPONENT) TOOL=$(TOOL) \
+	  COMPONENT_DATA_WIDTH=$(COMPONENT_DATA_WIDTH) COMPONENT_ACC_WIDTH=$(COMPONENT_ACC_WIDTH) component
+
 wave:
-	$(eval WAVE_TOP := $(if $(filter tpu,$(ACCEL_DESIGN)),TPU,LeNet5))
+	$(eval WAVE_TOP := TiledSystolicArray)
 	@test -s build/wave/$(HDL_BACKEND)/$(WAVE_TOP).vcd || { \
 	  echo "No waveform was generated; enable CONFIG_WAVE in menuconfig." >&2; \
 	  exit 2; \
@@ -76,4 +83,4 @@ clean-all: clean
 	$(MAKE) -C chisel clean-all
 	$(MAKE) -C spinal clean-all
 
-.PHONY: rtl verilate run operator-test matmul-test wave clean clean-all
+.PHONY: rtl verilate run operator-test matmul-test component wave clean clean-all

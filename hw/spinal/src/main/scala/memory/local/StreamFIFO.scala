@@ -3,7 +3,7 @@ package memory.local
 import spinal.core._
 
 /** Small ready/valid signed-int8 FIFO for composing operator pipelines. */
-class NNStreamFIFO(depth: Int = 4) extends Component {
+class StreamFIFO(depth: Int = 4) extends Component {
   require(depth >= 1)
   private val pointerWidth = math.max(1, log2Up(depth))
   private val countWidth = math.max(1, log2Up(depth + 1))

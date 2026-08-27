@@ -1,9 +1,5 @@
 MODEL ?= LeNet5
-CNN_MODELS := LeNet5 TinyMLP TinyCNN DepthwiseCNN CNN4 SqueezeNet
-TRANSFORMER_MODELS := TinyTransformer AttentionOnly MicroTransformer HybridTransformer
-MODELS := $(CNN_MODELS) $(TRANSFORMER_MODELS)
-MODEL_DIRS := $(addprefix cnn/,$(CNN_MODELS)) \
-  $(addprefix transformer/,$(TRANSFORMER_MODELS))
+include models.mk
 BACKEND ?= auto
 TOOL ?= mill
 WAVE ?=

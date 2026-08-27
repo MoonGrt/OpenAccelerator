@@ -15,7 +15,6 @@ import urllib.request
 import zlib
 from pathlib import Path
 
-
 SCRIPT_DIR = Path(__file__).resolve().parent
 MANIFEST_PATH = SCRIPT_DIR / "datasets.json"
 DOWNLOAD_DIR_NAME = ".downloads"
@@ -61,9 +60,7 @@ def download_archive(cache: Path, artifact: dict) -> Path:
                 shutil.copyfileobj(response, output)
             actual = sha256(temporary)
             if actual != expected:
-                raise ValueError(
-                    f"archive SHA-256 mismatch: expected {expected}, got {actual}"
-                )
+                raise ValueError(f"archive SHA-256 mismatch: expected {expected}, got {actual}")
             temporary.replace(destination)
             return destination
         except (OSError, urllib.error.URLError, ValueError) as error:
@@ -207,9 +204,7 @@ def cifar_record(member_name: str) -> tuple[str, int, int] | None:
 
 def convert_cifar_archive(archive_path: Path, output_dir: Path, outputs: dict) -> None:
     """Scan the compressed archive once and place records at deterministic offsets."""
-    temporary_paths = {
-        name: (output_dir / name).with_suffix(".bin.download") for name in outputs
-    }
+    temporary_paths = {name: (output_dir / name).with_suffix(".bin.download") for name in outputs}
     handles = {name: path.open("w+b") for name, path in temporary_paths.items()}
     seen = {name: bytearray(10000) for name in outputs}
     try:
@@ -248,9 +243,7 @@ def install_cifar10(root: Path, metadata: dict, verify_only: bool) -> None:
     output_dir = root / "CIFAR10"
     outputs = metadata["outputs"]
     invalid = [
-        name
-        for name, expected in outputs.items()
-        if not valid_file(output_dir / name, expected)
+        name for name, expected in outputs.items() if not valid_file(output_dir / name, expected)
     ]
     if not invalid:
         for name in outputs:
