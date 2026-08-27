@@ -25,7 +25,7 @@ class GlobalAveragePool(elements: Int = 4) extends Module {
   io.output_valid := outputValid
   io.output_data := outputData
 
-  when(outputValid && io.output_ready) { outputValid := false.B }
+  when(outputValid && io.output_ready)(outputValid := false.B)
   when(io.input_valid && io.input_ready) {
     when(count === (elements - 1).U) {
       count := 0.U

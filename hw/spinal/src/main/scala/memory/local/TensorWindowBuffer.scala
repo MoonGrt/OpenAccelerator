@@ -7,7 +7,8 @@ class TensorWindowBuffer(
     imageWidth: Int = 5,
     imageHeight: Int = 4,
     kernelSize: Int = 3,
-    stride: Int = 1) extends Component {
+    stride: Int = 1
+) extends Component {
   require(imageWidth >= kernelSize && imageHeight >= kernelSize)
   require(kernelSize >= 1 && stride >= 1)
 
@@ -19,19 +20,19 @@ class TensorWindowBuffer(
   private val lastCol = imageWidth - kernelSize
 
   val io = new Bundle {
-    val inputValid = in Bool()
-    val inputReady = out Bool()
-    val inputData = in SInt(8 bits)
-    val outputValid = out Bool()
-    val outputReady = in Bool()
-    val outputWindow = out Bits(kernelSize * kernelSize * 8 bits)
+    val inputValid = in Bool ()
+    val inputReady = out Bool ()
+    val inputData = in SInt (8 bits)
+    val outputValid = out Bool ()
+    val outputReady = in Bool ()
+    val outputWindow = out Bits (kernelSize * kernelSize * 8 bits)
   }
 
-  val outputState = Reg(Bool()) init(False)
+  val outputState = Reg(Bool()) init False
   val pixelMemory = Vec(Reg(SInt(8 bits)), pixels)
-  val inputCount = Reg(UInt(inputCountWidth bits)) init(0)
-  val outputRow = Reg(UInt(rowWidth bits)) init(0)
-  val outputCol = Reg(UInt(colWidth bits)) init(0)
+  val inputCount = Reg(UInt(inputCountWidth bits)) init 0
+  val outputRow = Reg(UInt(rowWidth bits)) init 0
+  val outputCol = Reg(UInt(colWidth bits)) init 0
 
   io.inputReady := !outputState
   io.outputValid := outputState

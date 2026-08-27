@@ -5,12 +5,12 @@ import chisel3.util._
 
 /** Buffered CHW stream wrapper for static two-dimensional padding. */
 class Pad2D(
-  channels: Int = 1,
-  inputHeight: Int = 2,
-  inputWidth: Int = 2,
-  padding: Seq[Int] = Seq(0, 0, 0, 0),
-  padValue: Int = 0,
-  dataWidth: Int = 8,
+    channels: Int = 1,
+    inputHeight: Int = 2,
+    inputWidth: Int = 2,
+    padding: Seq[Int] = Seq(0, 0, 0, 0),
+    padValue: Int = 0,
+    dataWidth: Int = 8
 ) extends Module {
   require(Seq(channels, inputHeight, inputWidth).forall(_ > 0) && padding.length == 4)
   require(padding.forall(_ >= 0))
@@ -46,10 +46,10 @@ class Pad2D(
   when(io.inputValid && io.inputReady) {
     memory(inputIndex) := io.inputData
     when(inputIndex === (inputElements - 1).U) { inputIndex := 0.U; loaded := true.B }
-      .otherwise { inputIndex := inputIndex + 1.U }
+      .otherwise(inputIndex := inputIndex + 1.U)
   }
   when(io.outputValid && io.outputReady) {
     when(outputIndex === (outputElements - 1).U) { outputIndex := 0.U; loaded := false.B }
-      .otherwise { outputIndex := outputIndex + 1.U }
+      .otherwise(outputIndex := outputIndex + 1.U)
   }
 }

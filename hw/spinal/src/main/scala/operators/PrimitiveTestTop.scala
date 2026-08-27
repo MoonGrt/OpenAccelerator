@@ -7,17 +7,17 @@ import operators.activation.{Activation, ActivationLut}
 /** Arithmetic and activation family used by the component regression. */
 class PrimitiveTestTop extends Component {
   val io = new Bundle {
-    val macLhs = in SInt(8 bits); val macRhs = in SInt(8 bits)
-    val macAcc = in SInt(32 bits); val macResult = out SInt(32 bits)
-    val dotLhs = in Bits(32 bits); val dotRhs = in Bits(32 bits)
-    val dotBias = in SInt(32 bits); val dotResult = out SInt(32 bits)
-    val lutValue = in SInt(8 bits); val lutMode = in UInt(2 bits)
-    val lutResult = out SInt(8 bits)
-    val quantValue = in SInt(32 bits); val quantShift = in UInt(6 bits)
-    val quantRoundNearest = in Bool(); val quantUnsignedOutput = in Bool()
-    val quantResult = out Bits(8 bits)
-    val activationValue = in SInt(8 bits); val activationMode = in UInt(3 bits)
-    val activationParam = in UInt(8 bits); val activationResult = out SInt(8 bits)
+    val macLhs = in SInt (8 bits); val macRhs = in SInt (8 bits)
+    val macAcc = in SInt (32 bits); val macResult = out SInt (32 bits)
+    val dotLhs = in Bits (32 bits); val dotRhs = in Bits (32 bits)
+    val dotBias = in SInt (32 bits); val dotResult = out SInt (32 bits)
+    val lutValue = in SInt (8 bits); val lutMode = in UInt (2 bits)
+    val lutResult = out SInt (8 bits)
+    val quantValue = in SInt (32 bits); val quantShift = in UInt (6 bits)
+    val quantRoundNearest = in Bool (); val quantUnsignedOutput = in Bool ()
+    val quantResult = out Bits (8 bits)
+    val activationValue = in SInt (8 bits); val activationMode = in UInt (3 bits)
+    val activationParam = in UInt (8 bits); val activationResult = out SInt (8 bits)
   }
   val mac = new Mac
   mac.io.lhs := io.macLhs; mac.io.rhs := io.macRhs; mac.io.acc := io.macAcc

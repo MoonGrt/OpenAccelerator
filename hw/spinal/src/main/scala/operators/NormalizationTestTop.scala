@@ -6,9 +6,9 @@ import operators.norm.LayerNorm
 /** Normalization family used by the component regression. */
 class NormalizationTestTop extends Component {
   val io = new Bundle {
-    val inputValid = in Bool(); val inputReady = out Bool()
-    val inputData = in SInt(8 bits); val outputValid = out Bool()
-    val outputReady = in Bool(); val outputData = out SInt(8 bits)
+    val inputValid = in Bool (); val inputReady = out Bool ()
+    val inputData = in SInt (8 bits); val outputValid = out Bool ()
+    val outputReady = in Bool (); val outputData = out SInt (8 bits)
   }
   val layerNorm = new LayerNorm(4, 32)
   layerNorm.io.inputValid := io.inputValid; io.inputReady := layerNorm.io.inputReady

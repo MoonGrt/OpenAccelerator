@@ -10,7 +10,8 @@ class Permute(dimensions: Seq[Int], order: Seq[Int], dataWidth: Int = 8) extends
   private val elements = dimensions.product
   private val outputDimensions = order.map(dimensions)
   private val inputStrides = dimensions.indices.map(i => dimensions.drop(i + 1).product)
-  private val outputStrides = outputDimensions.indices.map(i => outputDimensions.drop(i + 1).product)
+  private val outputStrides =
+    outputDimensions.indices.map(i => outputDimensions.drop(i + 1).product)
   val io = IO(new Bundle {
     val inputValid = Input(Bool()); val inputReady = Output(Bool())
     val inputData = Input(SInt(dataWidth.W)); val outputValid = Output(Bool())
@@ -30,10 +31,10 @@ class Permute(dimensions: Seq[Int], order: Seq[Int], dataWidth: Int = 8) extends
   when(io.inputValid && io.inputReady) {
     memory(inputIndex) := io.inputData
     when(inputIndex === (elements - 1).U) { inputIndex := 0.U; loaded := true.B }
-      .otherwise { inputIndex := inputIndex + 1.U }
+      .otherwise(inputIndex := inputIndex + 1.U)
   }
   when(io.outputValid && io.outputReady) {
     when(outputIndex === (elements - 1).U) { outputIndex := 0.U; loaded := false.B }
-      .otherwise { outputIndex := outputIndex + 1.U }
+      .otherwise(outputIndex := outputIndex + 1.U)
   }
 }

@@ -37,15 +37,17 @@ object ComponentElaborate {
   }
 
   def main(args: Array[String]): Unit = {
-    require(args.length >= 2,
-      "usage: ComponentElaborate <target-directory> <component> [data-width] [acc-width]")
+    require(
+      args.length >= 2,
+      "usage: ComponentElaborate <target-directory> <component> [data-width] [acc-width]"
+    )
     val dataWidth = if (args.length > 2) args(2).toInt else 8
     val accWidth = if (args.length > 3) args(3).toInt else 32
     require(dataWidth >= 4 && dataWidth <= 16 && accWidth >= 16 && accWidth <= 64)
     _root_.circt.stage.ChiselStage.emitSystemVerilogFile(
       component(args(1), dataWidth, accWidth),
       Array("--target-dir", args(0)),
-      Array("--disable-all-randomization"),
+      Array("--disable-all-randomization")
     )
   }
 }

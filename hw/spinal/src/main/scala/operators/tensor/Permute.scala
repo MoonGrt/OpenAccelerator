@@ -9,15 +9,18 @@ class Permute(dimensions: Seq[Int], order: Seq[Int], dataWidth: Int = 8) extends
   private val elements = dimensions.product
   private val outputDimensions = order.map(dimensions)
   private val inputStrides = dimensions.indices.map(i => dimensions.drop(i + 1).product)
-  private val outputStrides = outputDimensions.indices.map(i => outputDimensions.drop(i + 1).product)
+  private val outputStrides =
+    outputDimensions.indices.map(i => outputDimensions.drop(i + 1).product)
   val io = new Bundle {
-    val inputValid = in Bool(); val inputReady = out Bool(); val inputData = in SInt(dataWidth bits)
-    val outputValid = out Bool(); val outputReady = in Bool(); val outputData = out SInt(dataWidth bits)
+    val inputValid = in Bool (); val inputReady = out Bool ();
+    val inputData = in SInt (dataWidth bits)
+    val outputValid = out Bool (); val outputReady = in Bool ();
+    val outputData = out SInt (dataWidth bits)
   }
   val memory = Vec(Reg(SInt(dataWidth bits)), elements)
-  val inputIndex = Reg(UInt(math.max(1, log2Up(elements)) bits)) init(0)
-  val outputIndex = Reg(UInt(math.max(1, log2Up(elements)) bits)) init(0)
-  val loaded = Reg(Bool()) init(False)
+  val inputIndex = Reg(UInt(math.max(1, log2Up(elements)) bits)) init 0
+  val outputIndex = Reg(UInt(math.max(1, log2Up(elements)) bits)) init 0
+  val loaded = Reg(Bool()) init False
   val sourceTerms = order.indices.map { outputAxis =>
     val coordinate = (outputIndex / outputStrides(outputAxis)) % outputDimensions(outputAxis)
     coordinate * inputStrides(order(outputAxis))
@@ -27,10 +30,10 @@ class Permute(dimensions: Seq[Int], order: Seq[Int], dataWidth: Int = 8) extends
   when(io.inputValid && io.inputReady) {
     memory(inputIndex) := io.inputData
     when(inputIndex === elements - 1) { inputIndex := 0; loaded := True }
-      .otherwise { inputIndex := inputIndex + 1 }
+      .otherwise(inputIndex := inputIndex + 1)
   }
   when(io.outputValid && io.outputReady) {
     when(outputIndex === elements - 1) { outputIndex := 0; loaded := False }
-      .otherwise { outputIndex := outputIndex + 1 }
+      .otherwise(outputIndex := outputIndex + 1)
   }
 }

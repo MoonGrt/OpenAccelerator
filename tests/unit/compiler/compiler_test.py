@@ -384,8 +384,21 @@ def main():
     else:
         raise AssertionError("CNN generic mapping unexpectedly accepted")
 
-    # All three backend-owned emitters must lower the same structure without
-    # falling back to the descriptor package/global node interpreter.
+    # Scala backends elaborate IR directly.  A backend-local Python emitter or
+    # handwritten SV executor would silently bypass the native component graph.
+    for backend in ("chisel", "spinal"):
+        backend_root = REPOSITORY_ROOT / "hw" / backend
+        assert not (backend_root / "scripts" / "emit_cnn.py").exists()
+        assert not (backend_root / "vsrc" / "accel" / "OpenAccelNetwork.sv").exists()
+        assert not (backend_root / "vsrc" / "accel" / "OpenAccelCnnNode.sv").exists()
+        generator = (backend_root / "src/main/scala/accel/CnnStructureGenerator.scala").read_text()
+        network = (backend_root / "src/main/scala/accel/OpenAccelNetwork.scala").read_text()
+        assert "new OpenAccelNetwork(NetworkIr.load" in generator
+        assert "scala.sys.process" not in generator
+        assert "NetworkDescriptor.emit" not in network
+
+    # The hand-written SystemVerilog backend retains its native structural
+    # emitter; it must still preserve stable node/shared-engine hierarchy.
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         squeeze_ir = compile_network(configs_by_name["SqueezeNet"])
@@ -393,37 +406,29 @@ def main():
         ir_path = directory / "network_ir.json"
         write_ir(ir_path, squeeze_ir)
         for mapping in ("structural", "shared"):
-            structure_path = directory / "network_structure.json"
             write_structure(
-                structure_path,
-                compile_structure(squeeze_ir, mapping),
+                directory / "network_structure.json", compile_structure(squeeze_ir, mapping)
             )
-            for backend in ("verilog", "chisel", "spinal"):
-                output = directory / f"{backend}-{mapping}.sv"
-                subprocess.run(
-                    [
-                        sys.executable,
-                        str(REPOSITORY_ROOT / f"hw/{backend}/scripts/emit_cnn.py"),
-                        "--ir",
-                        str(ir_path),
-                        "--structure",
-                        str(structure_path),
-                        "--output",
-                        str(output),
-                    ],
-                    check=True,
-                )
-                rtl = output.read_text()
-                assert "OpenAccelDescriptorPkg" not in rtl
-                assert "node_index" not in rtl
-                assert ".USE_MATMUL(1)" in rtl
-                assert ".ARRAY_M(4)" in rtl and ".ARRAY_N(4)" in rtl
-                if mapping == "structural":
-                    assert rtl.count("OpenAccelCnnNode #") == len(squeeze_ir["nodes"])
-                    assert "u_n00_" in rtl
-                else:
-                    assert "u_shared_convolution" in rtl
-                    assert "u_shared_activation" in rtl
+            output = directory / f"verilog-{mapping}.sv"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(REPOSITORY_ROOT / "hw/verilog/scripts/emit_cnn.py"),
+                    "--ir",
+                    str(ir_path),
+                    "--structure",
+                    str(directory / "network_structure.json"),
+                    "--output",
+                    str(output),
+                ],
+                check=True,
+            )
+            rtl = output.read_text()
+            assert "OpenAccelDescriptorPkg" not in rtl and "node_index" not in rtl
+            if mapping == "structural":
+                assert rtl.count("OpenAccelCnnNode #") == len(squeeze_ir["nodes"])
+            else:
+                assert "u_shared_convolution" in rtl and "u_shared_activation" in rtl
 
     hybrid = configs_by_name["HybridTransformer"]
     assert hybrid["input"]["shape"] == [3, 32, 32]

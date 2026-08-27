@@ -3,39 +3,39 @@ package compute.array
 import spinal.core._
 
 case class SystolicConfig(
-  rows: Int = 4,
-  cols: Int = 4,
-  depth: Int = 4,
-  dataWidth: Int = 8,
-  weightWidth: Int = 8,
-  accumulatorWidth: Int = 32,
-  exportBoundary: Boolean = false
+    rows: Int = 4,
+    cols: Int = 4,
+    depth: Int = 4,
+    dataWidth: Int = 8,
+    weightWidth: Int = 8,
+    accumulatorWidth: Int = 32,
+    exportBoundary: Boolean = false
 )
 
 /** Output-stationary processing element.
   *
-  * A travels to the right, B travels downward, and the partial sum remains
-  * local. Separate valid pipelines preserve the row/column skew.
+  * A travels to the right, B travels downward, and the partial sum remains local. Separate valid
+  * pipelines preserve the row/column skew.
   */
 class SystolicPE(config: SystolicConfig) extends Component {
   val io = new Bundle {
-    val clear = in Bool()
-    val aIn = in SInt(config.dataWidth bits)
-    val aValidIn = in Bool()
-    val bIn = in SInt(config.weightWidth bits)
-    val bValidIn = in Bool()
-    val aOut = out SInt(config.dataWidth bits)
-    val aValidOut = out Bool()
-    val bOut = out SInt(config.weightWidth bits)
-    val bValidOut = out Bool()
-    val accumulator = out SInt(config.accumulatorWidth bits)
+    val clear = in Bool ()
+    val aIn = in SInt (config.dataWidth bits)
+    val aValidIn = in Bool ()
+    val bIn = in SInt (config.weightWidth bits)
+    val bValidIn = in Bool ()
+    val aOut = out SInt (config.dataWidth bits)
+    val aValidOut = out Bool ()
+    val bOut = out SInt (config.weightWidth bits)
+    val bValidOut = out Bool ()
+    val accumulator = out SInt (config.accumulatorWidth bits)
   }
 
-  val aPipe = Reg(SInt(config.dataWidth bits)) init(0)
-  val bPipe = Reg(SInt(config.weightWidth bits)) init(0)
-  val aValidPipe = Reg(Bool()) init(False)
-  val bValidPipe = Reg(Bool()) init(False)
-  val sum = Reg(SInt(config.accumulatorWidth bits)) init(0)
+  val aPipe = Reg(SInt(config.dataWidth bits)) init 0
+  val bPipe = Reg(SInt(config.weightWidth bits)) init 0
+  val aValidPipe = Reg(Bool()) init False
+  val bValidPipe = Reg(Bool()) init False
+  val sum = Reg(SInt(config.accumulatorWidth bits)) init 0
   val product = (io.aIn * io.bIn).resize(config.accumulatorWidth bits)
 
   when(io.clear) {
@@ -64,16 +64,16 @@ class SystolicPE(config: SystolicConfig) extends Component {
 /** Parameterized two-dimensional output-stationary systolic array. */
 class SystolicArray(config: SystolicConfig) extends Component {
   val io = new Bundle {
-    val clear = in Bool()
-    val aLeft = in Vec(SInt(config.dataWidth bits), config.rows)
-    val aValid = in Vec(Bool(), config.rows)
-    val bTop = in Vec(SInt(config.weightWidth bits), config.cols)
-    val bValid = in Vec(Bool(), config.cols)
-    val aRight = out Vec(SInt(config.dataWidth bits), config.rows)
-    val aValidRight = out Vec(Bool(), config.rows)
-    val bBottom = out Vec(SInt(config.weightWidth bits), config.cols)
-    val bValidBottom = out Vec(Bool(), config.cols)
-    val result = out Vec(
+    val clear = in Bool ()
+    val aLeft = in Vec (SInt(config.dataWidth bits), config.rows)
+    val aValid = in Vec (Bool(), config.rows)
+    val bTop = in Vec (SInt(config.weightWidth bits), config.cols)
+    val bValid = in Vec (Bool(), config.cols)
+    val aRight = out Vec (SInt(config.dataWidth bits), config.rows)
+    val aValidRight = out Vec (Bool(), config.rows)
+    val bBottom = out Vec (SInt(config.weightWidth bits), config.cols)
+    val bValidBottom = out Vec (Bool(), config.cols)
+    val result = out Vec (
       Vec(SInt(config.accumulatorWidth bits), config.cols),
       config.rows
     )
@@ -106,7 +106,7 @@ class SystolicArray(config: SystolicConfig) extends Component {
     io.result(row)(col) := pe.io.accumulator
   }
 
-  for (row <- 0 until config.rows) {
+  for (row <- 0 until config.rows)
     if (config.exportBoundary) {
       io.aRight(row) := pes(row)(config.cols - 1).io.aOut
       io.aValidRight(row) := pes(row)(config.cols - 1).io.aValidOut
@@ -114,8 +114,7 @@ class SystolicArray(config: SystolicConfig) extends Component {
       io.aRight(row) := 0
       io.aValidRight(row) := False
     }
-  }
-  for (col <- 0 until config.cols) {
+  for (col <- 0 until config.cols)
     if (config.exportBoundary) {
       io.bBottom(col) := pes(config.rows - 1)(col).io.bOut
       io.bValidBottom(col) := pes(config.rows - 1)(col).io.bValidOut
@@ -123,5 +122,4 @@ class SystolicArray(config: SystolicConfig) extends Component {
       io.bBottom(col) := 0
       io.bValidBottom(col) := False
     }
-  }
 }

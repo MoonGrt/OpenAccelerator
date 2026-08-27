@@ -9,5 +9,7 @@ class DotProduct(dataWidth: Int = 8, accWidth: Int = 32, elements: Int = 4) exte
   val rhs = IO(Input(Vec(elements, SInt(dataWidth.W))))
   val bias = IO(Input(SInt(accWidth.W)))
   val result = IO(Output(SInt(accWidth.W)))
-  result := lhs.zip(rhs).foldLeft(bias)((sum, pair) => (sum + pair._1 * pair._2)(accWidth - 1, 0).asSInt)
+  result := lhs
+    .zip(rhs)
+    .foldLeft(bias)((sum, pair) => (sum + pair._1 * pair._2)(accWidth - 1, 0).asSInt)
 }

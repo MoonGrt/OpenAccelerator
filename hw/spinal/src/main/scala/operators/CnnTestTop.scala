@@ -6,16 +6,16 @@ import operators.cnn._
 /** Convolution, pooling and dense family used by the component regression. */
 class CnnTestTop extends Component {
   val io = new Bundle {
-    val poolA = in SInt(8 bits); val poolB = in SInt(8 bits)
-    val poolC = in SInt(8 bits); val poolD = in SInt(8 bits)
-    val poolMode = in Bool(); val poolResult = out SInt(8 bits)
-    val inputData = in Bits(32 bits); val weightData = in Bits(32 bits)
-    val bias = in SInt(32 bits); val convResult = out SInt(32 bits)
-    val depthwiseResult = out SInt(32 bits); val pointwiseResult = out SInt(32 bits)
-    val fullyConnectedResult = out SInt(32 bits)
-    val gapInputValid = in Bool(); val gapInputReady = out Bool()
-    val gapInputData = in SInt(8 bits); val gapOutputValid = out Bool()
-    val gapOutputReady = in Bool(); val gapOutputData = out SInt(8 bits)
+    val poolA = in SInt (8 bits); val poolB = in SInt (8 bits)
+    val poolC = in SInt (8 bits); val poolD = in SInt (8 bits)
+    val poolMode = in Bool (); val poolResult = out SInt (8 bits)
+    val inputData = in Bits (32 bits); val weightData = in Bits (32 bits)
+    val bias = in SInt (32 bits); val convResult = out SInt (32 bits)
+    val depthwiseResult = out SInt (32 bits); val pointwiseResult = out SInt (32 bits)
+    val fullyConnectedResult = out SInt (32 bits)
+    val gapInputValid = in Bool (); val gapInputReady = out Bool ()
+    val gapInputData = in SInt (8 bits); val gapOutputValid = out Bool ()
+    val gapOutputReady = in Bool (); val gapOutputData = out SInt (8 bits)
   }
   val pool = new Pool2D
   pool.io.a := io.poolA; pool.io.b := io.poolB; pool.io.c := io.poolC; pool.io.d := io.poolD

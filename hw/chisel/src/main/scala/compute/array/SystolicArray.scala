@@ -3,13 +3,13 @@ package compute.array
 import chisel3._
 
 case class SystolicConfig(
-  rows: Int = 4,
-  cols: Int = 4,
-  depth: Int = 4,
-  dataWidth: Int = 8,
-  weightWidth: Int = 8,
-  accumulatorWidth: Int = 32,
-  exportBoundary: Boolean = false
+    rows: Int = 4,
+    cols: Int = 4,
+    depth: Int = 4,
+    dataWidth: Int = 8,
+    weightWidth: Int = 8,
+    accumulatorWidth: Int = 32,
+    exportBoundary: Boolean = false
 )
 
 class SystolicPE(config: SystolicConfig) extends Module {
@@ -67,10 +67,12 @@ class SystolicArray(config: SystolicConfig) extends Module {
     val aValidRight = Output(Vec(config.rows, Bool()))
     val bBottom = Output(Vec(config.cols, SInt(config.weightWidth.W)))
     val bValidBottom = Output(Vec(config.cols, Bool()))
-    val result = Output(Vec(
-      config.rows,
-      Vec(config.cols, SInt(config.accumulatorWidth.W))
-    ))
+    val result = Output(
+      Vec(
+        config.rows,
+        Vec(config.cols, SInt(config.accumulatorWidth.W))
+      )
+    )
   })
 
   val pes = Seq.tabulate(config.rows, config.cols) { (_, _) =>
@@ -100,7 +102,7 @@ class SystolicArray(config: SystolicConfig) extends Module {
     io.result(row)(col) := pe.io.accumulator
   }
 
-  for (row <- 0 until config.rows) {
+  for (row <- 0 until config.rows)
     if (config.exportBoundary) {
       io.aRight(row) := pes(row)(config.cols - 1).io.aOut
       io.aValidRight(row) := pes(row)(config.cols - 1).io.aValidOut
@@ -108,8 +110,7 @@ class SystolicArray(config: SystolicConfig) extends Module {
       io.aRight(row) := 0.S
       io.aValidRight(row) := false.B
     }
-  }
-  for (col <- 0 until config.cols) {
+  for (col <- 0 until config.cols)
     if (config.exportBoundary) {
       io.bBottom(col) := pes(config.rows - 1)(col).io.bOut
       io.bValidBottom(col) := pes(config.rows - 1)(col).io.bValidOut
@@ -117,5 +118,4 @@ class SystolicArray(config: SystolicConfig) extends Module {
       io.bBottom(col) := 0.S
       io.bValidBottom(col) := false.B
     }
-  }
 }

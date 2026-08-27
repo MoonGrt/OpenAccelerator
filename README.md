@@ -113,6 +113,8 @@ scores select the lowest class index.
 See the [runtime contract](docs/RUNTIME.md) and
 [LeNet-5 test guide](tests/cnn/LeNet5/README.md) for stream ordering,
 configuration, quantization, training, and parameter formats.
+For contributors, the [code guide](docs/CODE_GUIDE.md) maps the compiler,
+runtime, generated-network controllers, components, and regression sources.
 
 ## Joinable systolic array
 

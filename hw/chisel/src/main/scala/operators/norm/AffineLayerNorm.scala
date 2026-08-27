@@ -5,10 +5,10 @@ import chisel3.util._
 
 /** Fixed-length integer LayerNorm followed by Q6 gamma and Q4 beta. */
 class AffineLayerNorm(
-  elements: Int = 4,
-  dataWidth: Int = 8,
-  accWidth: Int = 32,
-  outputScale: Int = 16,
+    elements: Int = 4,
+    dataWidth: Int = 8,
+    accWidth: Int = 32,
+    outputScale: Int = 16
 ) extends Module {
   require(elements >= 1 && dataWidth >= 4 && dataWidth <= 16 && accWidth >= 16)
   private val indexWidth = math.max(1, log2Ceil(elements))
@@ -54,9 +54,12 @@ class AffineLayerNorm(
 
   private def saturate(value: SInt): SInt = {
     val maximum = ((BigInt(1) << (dataWidth - 1)) - 1).S
-    val minimum = (-(BigInt(1) << (dataWidth - 1))).S
-    Mux(value > maximum, maximum(dataWidth - 1, 0).asSInt,
-      Mux(value < minimum, minimum(dataWidth - 1, 0).asSInt, value(dataWidth - 1, 0).asSInt))
+    val minimum = -(BigInt(1) << (dataWidth - 1)).S
+    Mux(
+      value > maximum,
+      maximum(dataWidth - 1, 0).asSInt,
+      Mux(value < minimum, minimum(dataWidth - 1, 0).asSInt, value(dataWidth - 1, 0).asSInt)
+    )
   }
 
   val normalized = difference * outputScale.S / denominator.zext

@@ -5,10 +5,10 @@ import spinal.core._
 /** Fully connected dot product for one output neuron. */
 class FullyConnected(inputs: Int = 4) extends Component {
   val io = new Bundle {
-    val inputData = in Bits(inputs * 8 bits)
-    val weightData = in Bits(inputs * 8 bits)
-    val bias = in SInt(32 bits)
-    val result = out SInt(32 bits)
+    val inputData = in Bits (inputs * 8 bits)
+    val weightData = in Bits (inputs * 8 bits)
+    val bias = in SInt (32 bits)
+    val result = out SInt (32 bits)
   }
   val dot = new ConvDot(inputs)
   dot.io.inputData := io.inputData; dot.io.weightData := io.weightData

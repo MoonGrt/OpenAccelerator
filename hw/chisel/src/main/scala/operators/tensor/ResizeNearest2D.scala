@@ -5,12 +5,12 @@ import chisel3.util._
 
 /** Buffered CHW nearest-neighbour upsampling by static integer scale factors. */
 class ResizeNearest2D(
-  channels: Int = 1,
-  inputHeight: Int = 2,
-  inputWidth: Int = 2,
-  scaleHeight: Int = 2,
-  scaleWidth: Int = 2,
-  dataWidth: Int = 8,
+    channels: Int = 1,
+    inputHeight: Int = 2,
+    inputWidth: Int = 2,
+    scaleHeight: Int = 2,
+    scaleWidth: Int = 2,
+    dataWidth: Int = 8
 ) extends Module {
   require(Seq(channels, inputHeight, inputWidth, scaleHeight, scaleWidth).forall(_ > 0))
   private val inputElements = channels * inputHeight * inputWidth
@@ -36,10 +36,10 @@ class ResizeNearest2D(
   when(io.inputValid && io.inputReady) {
     memory(inputIndex) := io.inputData
     when(inputIndex === (inputElements - 1).U) { inputIndex := 0.U; loaded := true.B }
-      .otherwise { inputIndex := inputIndex + 1.U }
+      .otherwise(inputIndex := inputIndex + 1.U)
   }
   when(io.outputValid && io.outputReady) {
     when(outputIndex === (outputElements - 1).U) { outputIndex := 0.U; loaded := false.B }
-      .otherwise { outputIndex := outputIndex + 1.U }
+      .otherwise(outputIndex := outputIndex + 1.U)
   }
 }

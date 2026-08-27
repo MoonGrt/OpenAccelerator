@@ -42,8 +42,11 @@ class LayerNorm(elements: Int = 4, outputScale: Int = 32) extends Module {
   val normalized = difference * outputScale.S / denominator.zext
   io.input_ready := state === sLoad
   io.output_valid := state === sOutput
-  io.output_data := Mux(normalized > 127.S, 127.S(8.W),
-    Mux(normalized < (-128).S, (-128).S(8.W), normalized(7, 0).asSInt))
+  io.output_data := Mux(
+    normalized > 127.S,
+    127.S(8.W),
+    Mux(normalized < -128.S, -128.S(8.W), normalized(7, 0).asSInt)
+  )
 
   switch(state) {
     is(sLoad) {
@@ -65,7 +68,7 @@ class LayerNorm(elements: Int = 4, outputScale: Int = 32) extends Module {
     is(sOutput) {
       when(io.output_valid && io.output_ready) {
         when(index === (elements - 1).U) { index := 0.U; state := sLoad }
-          .otherwise { index := index + 1.U }
+          .otherwise(index := index + 1.U)
       }
     }
   }

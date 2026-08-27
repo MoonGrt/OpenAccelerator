@@ -18,12 +18,11 @@ class Requantize extends RawModule {
   })(shift)
   val roundedMagnitude = ((magnitude + roundingBias).asSInt >> shift).asSInt
   val rounded = Mux(extended < 0.S, -roundedMagnitude, roundedMagnitude)
-  val scaled = Mux(shift === 0.U, extended,
-    Mux(round_nearest, rounded, extended >> shift))
+  val scaled = Mux(shift === 0.U, extended, Mux(round_nearest, rounded, extended >> shift))
 
-  val signedResult = Mux(scaled < (-128).S, "h80".U(8.W),
-    Mux(scaled > 127.S, "h7f".U(8.W), scaled.asUInt(7, 0)))
-  val unsignedResult = Mux(scaled < 0.S, 0.U(8.W),
-    Mux(scaled > 255.S, "hff".U(8.W), scaled.asUInt(7, 0)))
+  val signedResult =
+    Mux(scaled < -128.S, "h80".U(8.W), Mux(scaled > 127.S, "h7f".U(8.W), scaled.asUInt(7, 0)))
+  val unsignedResult =
+    Mux(scaled < 0.S, 0.U(8.W), Mux(scaled > 255.S, "hff".U(8.W), scaled.asUInt(7, 0)))
   result := Mux(unsigned_output, unsignedResult, signedResult)
 }

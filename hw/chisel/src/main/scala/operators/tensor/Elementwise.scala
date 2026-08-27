@@ -12,9 +12,9 @@ class Elementwise extends RawModule {
 
   val selected = WireDefault(lhs.pad(32) + rhs.pad(32))
   switch(mode) {
-    is(1.U) { selected := (lhs * rhs).pad(32) }
-    is(2.U) { selected := Mux(lhs >= rhs, lhs.pad(32), rhs.pad(32)) }
-    is(3.U) { selected := Mux(lhs <= rhs, lhs.pad(32), rhs.pad(32)) }
+    is(1.U)(selected := (lhs * rhs).pad(32))
+    is(2.U)(selected := Mux(lhs >= rhs, lhs.pad(32), rhs.pad(32)))
+    is(3.U)(selected := Mux(lhs <= rhs, lhs.pad(32), rhs.pad(32)))
   }
   result := selected
 }

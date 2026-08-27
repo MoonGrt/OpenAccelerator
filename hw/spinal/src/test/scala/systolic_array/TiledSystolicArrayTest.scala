@@ -48,12 +48,12 @@ object TiledSystolicArrayTest {
   }
 
   private def testArray(
-    physicalRows: Int,
-    physicalCols: Int,
-    physicalDepth: Int,
-    activeRows: Int,
-    activeCols: Int,
-    activeDepth: Int
+      physicalRows: Int,
+      physicalCols: Int,
+      physicalDepth: Int,
+      activeRows: Int,
+      activeCols: Int,
+      activeDepth: Int
   ): Unit = {
     val config = SystolicConfig(
       rows = physicalRows,

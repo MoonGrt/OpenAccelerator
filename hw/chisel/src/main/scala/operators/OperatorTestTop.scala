@@ -127,7 +127,7 @@ class OperatorTestTop extends RawModule {
   primitive.io.activationParam := activation_param
   activation_result := primitive.io.activationResult
 
-  val cnn = withClockAndReset(clk, reset) { Module(new CnnTestTop) }
+  val cnn = withClockAndReset(clk, reset)(Module(new CnnTestTop))
   cnn.io.poolA := pool_a; cnn.io.poolB := pool_b; cnn.io.poolC := pool_c
   cnn.io.poolD := pool_d; cnn.io.poolMode := pool_mode; pool_result := cnn.io.poolResult
   cnn.io.inputData := conv_input_data; cnn.io.weightData := conv_weight_data
@@ -138,7 +138,7 @@ class OperatorTestTop extends RawModule {
   cnn.io.gapInputData := gap_input_data; gap_output_valid := cnn.io.gapOutputValid
   cnn.io.gapOutputReady := gap_output_ready; gap_output_data := cnn.io.gapOutputData
 
-  val tensor = withClockAndReset(clk, reset) { Module(new TensorTestTop) }
+  val tensor = withClockAndReset(clk, reset)(Module(new TensorTestTop))
   tensor.io.lhs := element_lhs; tensor.io.rhs := element_rhs
   tensor.io.mode := element_mode; element_result := tensor.io.result
   tensor.io.concatAValid := concat_a_valid; concat_a_ready := tensor.io.concatAReady
@@ -160,7 +160,7 @@ class OperatorTestTop extends RawModule {
   tensor.io.layoutOutputReady := layout_output_ready
   layout_output_data := tensor.io.layoutOutputData
 
-  val memoryStream = withClockAndReset(clk, reset) { Module(new MemoryStreamTestTop) }
+  val memoryStream = withClockAndReset(clk, reset)(Module(new MemoryStreamTestTop))
   memoryStream.io.windowInputValid := window_input_valid
   window_input_ready := memoryStream.io.windowInputReady
   memoryStream.io.windowInputData := window_input_data
@@ -178,7 +178,7 @@ class OperatorTestTop extends RawModule {
   memoryStream.io.fifoOutputReady := fifo_output_ready
   fifo_output_data := memoryStream.io.fifoOutputData
 
-  val normalization = withClockAndReset(clk, reset) { Module(new NormalizationTestTop) }
+  val normalization = withClockAndReset(clk, reset)(Module(new NormalizationTestTop))
   normalization.io.inputValid := layernorm_input_valid
   layernorm_input_ready := normalization.io.inputReady
   normalization.io.inputData := layernorm_input_data
@@ -193,6 +193,7 @@ object OperatorTestTopElaborate {
     _root_.circt.stage.ChiselStage.emitSystemVerilogFile(
       new OperatorTestTop,
       Array("--target-dir", target),
-      Array("--disable-all-randomization"))
+      Array("--disable-all-randomization")
+    )
   }
 }

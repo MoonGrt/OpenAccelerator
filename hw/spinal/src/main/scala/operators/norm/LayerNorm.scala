@@ -7,22 +7,22 @@ class LayerNorm(elements: Int = 4, outputScale: Int = 32) extends Component {
   require(elements >= 1 && outputScale >= 1)
   private val indexWidth = math.max(1, log2Up(elements))
   val io = new Bundle {
-    val inputValid = in Bool()
-    val inputReady = out Bool()
-    val inputData = in SInt(8 bits)
-    val outputValid = out Bool()
-    val outputReady = in Bool()
-    val outputData = out SInt(8 bits)
+    val inputValid = in Bool ()
+    val inputReady = out Bool ()
+    val inputData = in SInt (8 bits)
+    val outputValid = out Bool ()
+    val outputReady = in Bool ()
+    val outputData = out SInt (8 bits)
   }
 
   object State extends SpinalEnum { val load, variance, output = newElement() }
-  val state = Reg(State()) init(State.load)
+  val state = Reg(State()) init (State.load)
   val memory = Vec(Reg(SInt(8 bits)), elements)
-  val index = Reg(UInt(indexWidth bits)) init(0)
-  val sum = Reg(SInt(32 bits)) init(0)
-  val mean = Reg(SInt(32 bits)) init(0)
-  val varianceSum = Reg(UInt(32 bits)) init(0)
-  val denominator = Reg(UInt(16 bits)) init(1)
+  val index = Reg(UInt(indexWidth bits)) init 0
+  val sum = Reg(SInt(32 bits)) init 0
+  val mean = Reg(SInt(32 bits)) init 0
+  val varianceSum = Reg(UInt(32 bits)) init 0
+  val denominator = Reg(UInt(16 bits)) init 1
   val sumNext = (sum + io.inputData.resize(32)).resize(32)
   val difference = (memory(index).resize(32) - mean).resize(32)
   val square = (difference * difference).resize(32).asUInt
@@ -41,9 +41,9 @@ class LayerNorm(elements: Int = 4, outputScale: Int = 32) extends Component {
   val normalized = (difference * outputScale / denominator.asSInt).resize(32)
   io.inputReady := state === State.load
   io.outputValid := state === State.output
-  when(normalized > 127) { io.outputData := 127 }
-    .elsewhen(normalized < -128) { io.outputData := -128 }
-    .otherwise { io.outputData := normalized.resize(8) }
+  when(normalized > 127)(io.outputData := 127)
+    .elsewhen(normalized < -128)(io.outputData := -128)
+    .otherwise(io.outputData := normalized.resize(8))
 
   switch(state) {
     is(State.load) {
@@ -65,7 +65,7 @@ class LayerNorm(elements: Int = 4, outputScale: Int = 32) extends Component {
     is(State.output) {
       when(io.outputValid && io.outputReady) {
         when(index === elements - 1) { index := 0; state := State.load }
-          .otherwise { index := index + 1 }
+          .otherwise(index := index + 1)
       }
     }
   }

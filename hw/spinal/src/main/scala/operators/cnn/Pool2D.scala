@@ -5,12 +5,12 @@ import spinal.core._
 /** One combinational signed-int8 2x2 max/average pooling cell. */
 class Pool2D extends Component {
   val io = new Bundle {
-    val a = in SInt(8 bits)
-    val b = in SInt(8 bits)
-    val c = in SInt(8 bits)
-    val d = in SInt(8 bits)
-    val mode = in Bool()
-    val result = out SInt(8 bits)
+    val a = in SInt (8 bits)
+    val b = in SInt (8 bits)
+    val c = in SInt (8 bits)
+    val d = in SInt (8 bits)
+    val mode = in Bool ()
+    val result = out SInt (8 bits)
   }
 
   val ab = Mux(io.a > io.b, io.a, io.b)

@@ -19,8 +19,7 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Module {
     val c = Decoupled(SInt(32.W))
   })
 
-  val array = Module(new SystolicArray(
-    SystolicConfig(rows, cols, maxK, exportBoundary = false)))
+  val array = Module(new SystolicArray(SystolicConfig(rows, cols, maxK, exportBoundary = false)))
   val sLoad :: sClear :: sRun :: sOutput :: Nil = Enum(4)
   val state = RegInit(sLoad)
   val activeM = RegInit(0.U(4.W))
@@ -61,15 +60,13 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Module {
     val valid = state === sRun && row.U < activeM && cycle >= row.U &&
       cycle - row.U < activeK
     array.io.aValid(row) := valid
-    array.io.aLeft(row) := Mux(valid,
-      aMemory.read(row.U * maxK.U + cycle - row.U), 0.S)
+    array.io.aLeft(row) := Mux(valid, aMemory.read(row.U * maxK.U + cycle - row.U), 0.S)
   }
   for (col <- 0 until cols) {
     val valid = state === sRun && col.U < activeN && cycle >= col.U &&
       cycle - col.U < activeK
     array.io.bValid(col) := valid
-    array.io.bTop(col) := Mux(valid,
-      bMemory.read((cycle - col.U) * cols.U + col.U), 0.S)
+    array.io.bTop(col) := Mux(valid, bMemory.read((cycle - col.U) * cols.U + col.U), 0.S)
   }
 
   when(io.cfg.fire) {

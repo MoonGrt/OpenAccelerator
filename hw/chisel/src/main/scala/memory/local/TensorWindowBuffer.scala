@@ -8,7 +8,8 @@ class TensorWindowBuffer(
     imageWidth: Int = 5,
     imageHeight: Int = 4,
     kernelSize: Int = 3,
-    stride: Int = 1) extends Module {
+    stride: Int = 1
+) extends Module {
   require(imageWidth >= kernelSize && imageHeight >= kernelSize)
   require(kernelSize >= 1 && stride >= 1)
 

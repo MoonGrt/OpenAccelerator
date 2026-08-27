@@ -4,11 +4,8 @@ import chisel3._
 import chisel3.util._
 
 /** Buffered CHW<->HWC layout conversion for a fixed tensor shape. */
-class LayoutConvert(
-    channels: Int = 2,
-    height: Int = 2,
-    width: Int = 2,
-    chwToHwc: Boolean = true) extends Module {
+class LayoutConvert(channels: Int = 2, height: Int = 2, width: Int = 2, chwToHwc: Boolean = true)
+    extends Module {
   require(channels >= 1 && height >= 1 && width >= 1)
   private val elements = channels * height * width
   private val spatial = height * width
@@ -44,11 +41,11 @@ class LayoutConvert(
     memory(inputIndex) := io.input_data
     when(inputIndex === (elements - 1).U) {
       inputIndex := 0.U; outputIndex := 0.U; outputState := true.B
-    }.otherwise { inputIndex := inputIndex + 1.U }
+    }.otherwise(inputIndex := inputIndex + 1.U)
   }
   when(outputState && io.output_valid && io.output_ready) {
     when(outputIndex === (elements - 1).U) {
       outputIndex := 0.U; outputState := false.B
-    }.otherwise { outputIndex := outputIndex + 1.U }
+    }.otherwise(outputIndex := outputIndex + 1.U)
   }
 }

@@ -31,7 +31,9 @@ class ParameterStore(counts: Seq[Int], widths: Seq[Int], signed: Seq[Boolean]) e
   val byteWidths = VecInit(widths.map(_.U(3.W)))
   val signs = VecInit(signed.map(_.B))
   io.paramReady := io.acceptEnable && validId && loadedCounts(selected) < limits(selected)
-  io.full := (0 until tensorCount).map(index => loadedCounts(index) === counts(index).U).reduce(_ && _)
+  io.full := (0 until tensorCount)
+    .map(index => loadedCounts(index) === counts(index).U)
+    .reduce(_ && _)
   io.values := storage
   when(io.paramValid && io.paramReady) {
     val byteValue = Mux(signs(selected), io.paramData(7, 0).asSInt.pad(32), io.paramData(7, 0).zext)

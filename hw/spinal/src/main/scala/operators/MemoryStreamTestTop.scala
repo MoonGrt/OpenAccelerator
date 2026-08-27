@@ -6,12 +6,12 @@ import memory.local.{StreamFIFO, TensorWindowBuffer}
 /** Local-memory and stream-control family used by the component regression. */
 class MemoryStreamTestTop extends Component {
   val io = new Bundle {
-    val windowInputValid = in Bool(); val windowInputReady = out Bool()
-    val windowInputData = in SInt(8 bits); val windowOutputValid = out Bool()
-    val windowOutputReady = in Bool(); val windows = out Vec(SInt(8 bits), 9)
-    val fifoInputValid = in Bool(); val fifoInputReady = out Bool()
-    val fifoInputData = in SInt(8 bits); val fifoOutputValid = out Bool()
-    val fifoOutputReady = in Bool(); val fifoOutputData = out SInt(8 bits)
+    val windowInputValid = in Bool (); val windowInputReady = out Bool ()
+    val windowInputData = in SInt (8 bits); val windowOutputValid = out Bool ()
+    val windowOutputReady = in Bool (); val windows = out Vec (SInt(8 bits), 9)
+    val fifoInputValid = in Bool (); val fifoInputReady = out Bool ()
+    val fifoInputData = in SInt (8 bits); val fifoOutputValid = out Bool ()
+    val fifoOutputReady = in Bool (); val fifoOutputData = out SInt (8 bits)
   }
   val window = new TensorWindowBuffer(5, 4, 3, 1)
   window.io.inputValid := io.windowInputValid; io.windowInputReady := window.io.inputReady

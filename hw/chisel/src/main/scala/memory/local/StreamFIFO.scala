@@ -34,5 +34,5 @@ class StreamFIFO(depth: Int = 4) extends Module {
   when(pop) {
     readPointer := Mux(readPointer === (depth - 1).U, 0.U, readPointer + 1.U)
   }
-  when(push =/= pop) { count := Mux(push, count + 1.U, count - 1.U) }
+  when(push =/= pop)(count := Mux(push, count + 1.U, count - 1.U))
 }

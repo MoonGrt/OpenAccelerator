@@ -12,14 +12,13 @@ private case class MatrixConfig() extends Bundle {
 /** Runtime-sized blocked matrix engine backed by this backend's systolic array. */
 private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Component {
   val io = new Bundle {
-    val cfg = slave Stream(MatrixConfig())
-    val a = slave Stream(SInt(8 bits))
-    val b = slave Stream(SInt(8 bits))
-    val start = slave Stream(Bool())
-    val c = master Stream(SInt(32 bits))
+    val cfg = slave Stream (MatrixConfig())
+    val a = slave Stream (SInt(8 bits))
+    val b = slave Stream (SInt(8 bits))
+    val start = slave Stream (Bool())
+    val c = master Stream (SInt(32 bits))
   }
-  val array = new SystolicArray(
-    SystolicConfig(rows, cols, maxK, exportBoundary = false))
+  val array = new SystolicArray(SystolicConfig(rows, cols, maxK, exportBoundary = false))
   object State extends SpinalEnum {
     val load, clear, run, output = newElement()
   }
@@ -51,15 +50,18 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
     val reached = if (row == 0) True else cycle >= row
     val valid = state === State.run && row < activeM && reached && cycle - row < activeK
     array.io.aValid(row) := valid
-    array.io.aLeft(row) := Mux(valid,
-      aMemory.readAsync((row * maxK + cycle - row).resized), S(0, 8 bits))
+    array.io
+      .aLeft(row) := Mux(valid, aMemory.readAsync((row * maxK + cycle - row).resized), S(0, 8 bits))
   }
   for (col <- 0 until cols) {
     val reached = if (col == 0) True else cycle >= col
     val valid = state === State.run && col < activeN && reached && cycle - col < activeK
     array.io.bValid(col) := valid
-    array.io.bTop(col) := Mux(valid,
-      bMemory.readAsync(((cycle - col) * cols + col).resized), S(0, 8 bits))
+    array.io.bTop(col) := Mux(
+      valid,
+      bMemory.readAsync(((cycle - col) * cols + col).resized),
+      S(0, 8 bits)
+    )
   }
 
   when(io.cfg.fire) {
@@ -78,17 +80,17 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
 
   when(state === State.load && io.start.fire) {
     state := State.clear
-  } elsewhen(state === State.clear) {
+  } elsewhen (state === State.clear) {
     cycle := 0
     state := State.run
-  } elsewhen(state === State.run) {
+  } elsewhen (state === State.run) {
     when(cycle === activeK + activeM + activeN - 3) {
       outputCount := 0
       state := State.output
     } otherwise {
       cycle := cycle + 1
     }
-  } elsewhen(state === State.output && io.c.fire) {
+  } elsewhen (state === State.output && io.c.fire) {
     when(outputCount === activeM * activeN - 1) {
       state := State.load
       aCount := 0
@@ -102,22 +104,22 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
 /** Flat-port wrapper used by the network scheduler ABI. */
 class MatMulEngine(rows: Int = 4, cols: Int = 4, maxK: Int = 32) extends Component {
   val io = new Bundle {
-    val cfgValid = in Bool()
-    val cfgReady = out Bool()
-    val cfgM = in UInt(4 bits)
-    val cfgN = in UInt(4 bits)
-    val cfgK = in UInt(7 bits)
-    val aValid = in Bool()
-    val aReady = out Bool()
-    val aData = in SInt(8 bits)
-    val bValid = in Bool()
-    val bReady = out Bool()
-    val bData = in SInt(8 bits)
-    val startValid = in Bool()
-    val startReady = out Bool()
-    val cValid = out Bool()
-    val cReady = in Bool()
-    val cData = out SInt(32 bits)
+    val cfgValid = in Bool ()
+    val cfgReady = out Bool ()
+    val cfgM = in UInt (4 bits)
+    val cfgN = in UInt (4 bits)
+    val cfgK = in UInt (7 bits)
+    val aValid = in Bool ()
+    val aReady = out Bool ()
+    val aData = in SInt (8 bits)
+    val bValid = in Bool ()
+    val bReady = out Bool ()
+    val bData = in SInt (8 bits)
+    val startValid = in Bool ()
+    val startReady = out Bool ()
+    val cValid = out Bool ()
+    val cReady = in Bool ()
+    val cData = out SInt (32 bits)
   }
   noIoPrefix()
   io.cfgValid.setName("cfg_valid")

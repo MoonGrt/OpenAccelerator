@@ -4,13 +4,13 @@ import compute.array._
 import spinal.core._
 
 case class TiledSystolicArrayConfig(
-  tileM: Int = 4,
-  tileN: Int = 4,
-  gridM: Int = 2,
-  gridN: Int = 2,
-  maxK: Int = 32,
-  dataWidth: Int = 8,
-  accumulatorWidth: Int = 32
+    tileM: Int = 4,
+    tileN: Int = 4,
+    gridM: Int = 2,
+    gridN: Int = 2,
+    maxK: Int = 32,
+    dataWidth: Int = 8,
+    accumulatorWidth: Int = 32
 ) {
   require(tileM >= 1 && tileM <= 8)
   require(tileN >= 1 && tileN <= 8)
@@ -23,11 +23,12 @@ case class TiledSystolicArrayConfig(
 
 /** A generation-time configurable grid of independently usable systolic tiles.
   *
-  * In independent mode each lane owns one tile. Lane zero may set cfg_join
-  * during configuration to reserve the whole grid and expose a compact
-  * gridM*tileM by gridN*tileN matrix-multiplication interface.
+  * In independent mode each lane owns one tile. Lane zero may set cfg_join during configuration to
+  * reserve the whole grid and expose a compact gridM*tileM by gridN*tileN matrix-multiplication
+  * interface.
   */
-class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayConfig()) extends Component {
+class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayConfig())
+    extends Component {
   private val lanes = config.gridM * config.gridN
   private val portLanes = 16
   private val fullM = config.gridM * config.tileM
@@ -45,23 +46,23 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
   )
 
   val io = new Bundle {
-    val cfgValid = in Vec(Bool(), portLanes)
-    val cfgReady = out Vec(Bool(), portLanes)
-    val cfgM = in Vec(UInt(6 bits), portLanes)
-    val cfgN = in Vec(UInt(6 bits), portLanes)
-    val cfgK = in Vec(UInt(6 bits), portLanes)
-    val cfgJoin = in Bool()
-    val aValid = in Vec(Bool(), portLanes)
-    val aReady = out Vec(Bool(), portLanes)
-    val aData = in Vec(SInt(config.dataWidth bits), portLanes)
-    val bValid = in Vec(Bool(), portLanes)
-    val bReady = out Vec(Bool(), portLanes)
-    val bData = in Vec(SInt(config.dataWidth bits), portLanes)
-    val startValid = in Vec(Bool(), portLanes)
-    val startReady = out Vec(Bool(), portLanes)
-    val cValid = out Vec(Bool(), portLanes)
-    val cReady = in Vec(Bool(), portLanes)
-    val cData = out Vec(SInt(config.accumulatorWidth bits), portLanes)
+    val cfgValid = in Vec (Bool(), portLanes)
+    val cfgReady = out Vec (Bool(), portLanes)
+    val cfgM = in Vec (UInt(6 bits), portLanes)
+    val cfgN = in Vec (UInt(6 bits), portLanes)
+    val cfgK = in Vec (UInt(6 bits), portLanes)
+    val cfgJoin = in Bool ()
+    val aValid = in Vec (Bool(), portLanes)
+    val aReady = out Vec (Bool(), portLanes)
+    val aData = in Vec (SInt(config.dataWidth bits), portLanes)
+    val bValid = in Vec (Bool(), portLanes)
+    val bReady = out Vec (Bool(), portLanes)
+    val bData = in Vec (SInt(config.dataWidth bits), portLanes)
+    val startValid = in Vec (Bool(), portLanes)
+    val startReady = out Vec (Bool(), portLanes)
+    val cValid = out Vec (Bool(), portLanes)
+    val cReady = in Vec (Bool(), portLanes)
+    val cData = out Vec (SInt(config.accumulatorWidth bits), portLanes)
   }
   noIoPrefix()
 
@@ -98,38 +99,38 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
     val load, clear, compute, output = newElement()
   }
 
-  val joinMode = Reg(Bool()) init(False)
-  val state = Array.fill(lanes)(Reg(State()) init(State.load))
-  val configured = Array.fill(lanes)(Reg(Bool()) init(False))
-  val activeM = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val activeN = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val activeK = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
+  val joinMode = Reg(Bool()) init False
+  val state = Array.fill(lanes)(Reg(State()) init (State.load))
+  val configured = Array.fill(lanes)(Reg(Bool()) init False)
+  val activeM = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val activeN = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val activeK = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
 
   val aMemory = Array.tabulate(lanes) { _ =>
     Vec(
-      Vec(Reg(SInt(config.dataWidth bits)) init(0), config.maxK),
+      Vec(Reg(SInt(config.dataWidth bits)) init 0, config.maxK),
       config.tileM
     )
   }
   val bMemory = Array.tabulate(lanes) { _ =>
     Vec(
-      Vec(Reg(SInt(config.dataWidth bits)) init(0), config.maxK),
+      Vec(Reg(SInt(config.dataWidth bits)) init 0, config.maxK),
       config.tileN
     )
   }
 
-  val aRow = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val aDepth = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val bDepth = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val bCol = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val aDone = Array.fill(lanes)(Reg(Bool()) init(False))
-  val bDone = Array.fill(lanes)(Reg(Bool()) init(False))
-  val aHasData = Array.fill(lanes)(Reg(Bool()) init(False))
-  val bHasData = Array.fill(lanes)(Reg(Bool()) init(False))
+  val aRow = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val aDepth = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val bDepth = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val bCol = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val aDone = Array.fill(lanes)(Reg(Bool()) init False)
+  val bDone = Array.fill(lanes)(Reg(Bool()) init False)
+  val aHasData = Array.fill(lanes)(Reg(Bool()) init False)
+  val bHasData = Array.fill(lanes)(Reg(Bool()) init False)
   val computeCycle =
-    Array.fill(lanes)(Reg(UInt(computeWidth bits)) init(0))
-  val outputRow = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
-  val outputCol = Array.fill(lanes)(Reg(UInt(6 bits)) init(0))
+    Array.fill(lanes)(Reg(UInt(computeWidth bits)) init 0)
+  val outputRow = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
+  val outputCol = Array.fill(lanes)(Reg(UInt(6 bits)) init 0)
 
   def clearLoadState(lane: Int): Unit = {
     aRow(lane) := 0
@@ -152,18 +153,16 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
   }
 
   val allIdleAndEmpty = (0 until lanes)
-    .map(lane =>
-      state(lane) === State.load && !aHasData(lane) && !bHasData(lane)
-    )
+    .map(lane => state(lane) === State.load && !aHasData(lane) && !bHasData(lane))
     .reduce(_ && _)
   val lane0SmallDimensions =
     io.cfgM(0) =/= 0 && io.cfgM(0) <= config.tileM &&
-    io.cfgN(0) =/= 0 && io.cfgN(0) <= config.tileN &&
-    io.cfgK(0) =/= 0 && io.cfgK(0) <= config.maxK
+      io.cfgN(0) =/= 0 && io.cfgN(0) <= config.tileN &&
+      io.cfgK(0) =/= 0 && io.cfgK(0) <= config.maxK
   val joinedDimensions =
     io.cfgM(0) =/= 0 && io.cfgM(0) <= fullM &&
-    io.cfgN(0) =/= 0 && io.cfgN(0) <= fullN &&
-    io.cfgK(0) =/= 0 && io.cfgK(0) <= config.maxK
+      io.cfgN(0) =/= 0 && io.cfgN(0) <= fullN &&
+      io.cfgK(0) =/= 0 && io.cfgK(0) <= config.maxK
 
   io.cfgReady(0) := False
   when(io.cfgJoin) {
@@ -180,8 +179,8 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
   for (lane <- 1 until lanes) {
     val dimensionsValid =
       io.cfgM(lane) =/= 0 && io.cfgM(lane) <= config.tileM &&
-      io.cfgN(lane) =/= 0 && io.cfgN(lane) <= config.tileN &&
-      io.cfgK(lane) =/= 0 && io.cfgK(lane) <= config.maxK
+        io.cfgN(lane) =/= 0 && io.cfgN(lane) <= config.tileN &&
+        io.cfgK(lane) =/= 0 && io.cfgK(lane) <= config.maxK
     io.cfgReady(lane) := !joinMode &&
       !(io.cfgValid(0) && io.cfgJoin) &&
       state(lane) === State.load &&
@@ -209,11 +208,10 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
       configureLane(0)
     }
   }
-  for (lane <- 1 until lanes) {
+  for (lane <- 1 until lanes)
     when(io.cfgValid(lane) && io.cfgReady(lane)) {
       configureLane(lane)
     }
-  }
 
   for (lane <- 0 until lanes) {
     val laneEnabled = if (lane == 0) True else !joinMode
@@ -233,17 +231,16 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
 
   when(io.aValid(0) && io.aReady(0)) {
     when(joinMode) {
-      for (tileRow <- 0 until config.gridM) {
+      for (tileRow <- 0 until config.gridM)
         when(
           (if (tileRow == 0) True else aRow(0) >= tileRow * config.tileM) &&
-          aRow(0) < (tileRow + 1) * config.tileM
+            aRow(0) < (tileRow + 1) * config.tileM
         ) {
           val tile = tileRow * config.gridN
           aMemory(tile)((aRow(0) - tileRow * config.tileM).resized)(
             aDepth(0).resized
           ) := io.aData(0)
         }
-      }
     } otherwise {
       aMemory(0)(aRow(0).resized)(aDepth(0).resized) := io.aData(0)
     }
@@ -262,16 +259,15 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
 
   when(io.bValid(0) && io.bReady(0)) {
     when(joinMode) {
-      for (tileCol <- 0 until config.gridN) {
+      for (tileCol <- 0 until config.gridN)
         when(
           (if (tileCol == 0) True else bCol(0) >= tileCol * config.tileN) &&
-          bCol(0) < (tileCol + 1) * config.tileN
+            bCol(0) < (tileCol + 1) * config.tileN
         ) {
           bMemory(tileCol)((bCol(0) - tileCol * config.tileN).resized)(
             bDepth(0).resized
           ) := io.bData(0)
         }
-      }
     } otherwise {
       bMemory(0)(bCol(0).resized)(bDepth(0).resized) := io.bData(0)
     }
@@ -327,7 +323,7 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
   for (tile <- 0 until lanes) {
     arrays(tile).io.clear :=
       (joinMode && state(0) === State.clear) ||
-      (!joinMode && state(tile) === State.clear)
+        (!joinMode && state(tile) === State.clear)
     for (row <- 0 until config.tileM) {
       arrays(tile).io.aLeft(row) := 0
       arrays(tile).io.aValid(row) := False
@@ -441,8 +437,8 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
   def runStateMachine(lane: Int): Unit = {
     val lastComputeCycle =
       activeK(lane).resize(computeWidth) +
-      activeM(lane).resize(computeWidth) +
-      activeN(lane).resize(computeWidth) - 3
+        activeM(lane).resize(computeWidth) +
+        activeN(lane).resize(computeWidth) - 3
     switch(state(lane)) {
       is(State.load) {
         when(io.startValid(lane) && io.startReady(lane)) {
@@ -486,9 +482,8 @@ class TiledSystolicArray(config: TiledSystolicArrayConfig = TiledSystolicArrayCo
   when(joinMode) {
     runStateMachine(0)
   } otherwise {
-    for (lane <- 0 until lanes) {
+    for (lane <- 0 until lanes)
       runStateMachine(lane)
-    }
   }
 }
 
@@ -504,6 +499,8 @@ object TiledSystolicArrayGen {
       targetDirectory = target,
       oneFilePerComponent = true,
       defaultConfigForClockDomains = ClockDomainConfig(resetKind = SYNC)
-    ).generateVerilog(new TiledSystolicArray(TiledSystolicArrayConfig(tileM, tileN, gridM, gridN, maxK)))
+    ).generateVerilog(
+      new TiledSystolicArray(TiledSystolicArrayConfig(tileM, tileN, gridM, gridN, maxK))
+    )
   }
 }

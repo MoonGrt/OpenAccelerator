@@ -29,10 +29,10 @@ class Concat(aElements: Int = 2, bElements: Int = 3) extends Module {
   when(io.output_valid && io.output_ready) {
     when(!selectB) {
       when(count === (aElements - 1).U) { selectB := true.B; count := 0.U }
-        .otherwise { count := count + 1.U }
+        .otherwise(count := count + 1.U)
     }.otherwise {
       when(count === (bElements - 1).U) { selectB := false.B; count := 0.U }
-        .otherwise { count := count + 1.U }
+        .otherwise(count := count + 1.U)
     }
   }
 }

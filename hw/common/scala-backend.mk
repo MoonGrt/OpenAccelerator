@@ -46,10 +46,9 @@ SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
 GENERATOR_ARGS := $(abspath $(NETWORK_IR)) $(CURDIR) $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
 DRIVER_FLAGS :=
 SCALA_SOURCES := src/main/scala/accel/OpenAccelNetwork.scala \
-  src/main/scala/accel/NetworkDescriptor.scala \
-  src/main/scala/compute/array/MatMulEngine.scala \
-  src/main/scala/compute/array/SystolicArray.scala \
-  vsrc/accel/OpenAccelNetwork.sv
+  src/main/scala/accel/NetworkInterface.scala \
+  src/main/scala/accel/NetworkIr.scala \
+  src/main/scala/accel/NetworkOpcode.scala
 else ifneq ($(filter $(DESIGN),network-structural network-shared),)
 ifeq ($(strip $(NETWORK_HASH)),)
 $(error NETWORK_HASH is required for $(DESIGN))
@@ -66,9 +65,10 @@ GENERATOR_ARGS := $(abspath $(NETWORK_IR)) $(CURDIR) $(CNN_MAPPING) \
   $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
 DRIVER_FLAGS :=
 SCALA_SOURCES := src/main/scala/accel/CnnStructureGenerator.scala \
-  src/main/scala/compute/array/MatMulEngine.scala \
-  src/main/scala/compute/array/SystolicArray.scala \
-  scripts/emit_cnn.py vsrc/accel/OpenAccelCnnNode.sv
+  src/main/scala/accel/OpenAccelNetwork.scala \
+  src/main/scala/accel/NetworkInterface.scala \
+  src/main/scala/accel/NetworkIr.scala \
+  src/main/scala/accel/NetworkOpcode.scala
 else ifeq ($(DESIGN),matmul-engine)
 TOP := MatMulEngine
 GENERATOR := $(MATMUL_GENERATOR)
@@ -102,7 +102,7 @@ $(error Unsupported DESIGN=$(DESIGN); use systolic-array, network-generic, netwo
 endif
 
 RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
-RTL := $(RTL_DIR)/$(TOP).$(if $(filter network-%,$(DESIGN)),sv,$(RTL_EXTENSION))
+RTL := $(RTL_DIR)/$(TOP).$(RTL_EXTENSION)
 GEN_STAMP := $(RTL_DIR)/.$(TOOL).stamp
 GENERATED_RTL = $(wildcard $(RTL_DIR)/*.v $(RTL_DIR)/*.sv)
 
