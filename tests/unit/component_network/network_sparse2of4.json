@@ -1,0 +1,62 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 2, 2],
+    "tensor": "input"
+  },
+  "name": "Sparse2of4LinearNetworkFixture",
+  "nodes": [
+    {
+      "attrs": {"elements": 4},
+      "inputs": ["input"],
+      "name": "flatten",
+      "op": "flatten",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
+      "output_shape": [4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 10},
+      "inputs": ["flatten"],
+      "name": "classifier",
+      "op": "linear",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [10],
+      "parameters": {"bias": 1, "weight": 0}
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [10],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {
+      "count": 40,
+      "dtype": "sparse2of4-int8",
+      "id": 0,
+      "name": "classifier.weight",
+      "shape": [10, 4]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "classifier.bias",
+      "shape": [10]
+    }
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

@@ -65,18 +65,59 @@ def load_parameters(config_or_path, root):
 
     for specification in config["parameter_tensors"]:
         record = records[specification["id"]]
-        dtype = dtype_names[specification["dtype"]]
-        width = np.dtype(dtype).itemsize
         start = record["offset_bytes"]
-        end = start + specification["count"] * width
-        result[specification["id"]] = (
-            np.frombuffer(blob[start:end], dtype=dtype).copy().reshape(specification["shape"])
-        )
+        if specification["dtype"] == "int4":
+            count = specification["count"]
+            packed = np.frombuffer(blob[start : start + (count + 1) // 2], dtype=np.uint8)
+            unpacked = np.empty(count, dtype=np.int8)
+            unpacked[0::2] = (packed & 0x0F).astype(np.int8)
+            if count > 1:
+                unpacked[1::2] = ((packed[: count // 2] >> 4) & 0x0F).astype(np.int8)
+            unpacked[unpacked >= 8] -= 16
+            result[specification["id"]] = unpacked.reshape(specification["shape"])
+        elif specification["dtype"] == "sparse2of4-int8":
+            count = specification["count"]
+            encoded = np.frombuffer(blob[start : start + count // 4 * 3], dtype=np.uint8).reshape(
+                -1, 3
+            )
+            positions = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+            unpacked = np.zeros(count, dtype=np.int8)
+            signed_values = encoded[:, :2].copy().view(np.int8)
+            for group, (_, _, pattern) in enumerate(encoded):
+                if pattern >= len(positions):
+                    raise ValueError(f"invalid sparse2of4 pattern {pattern}")
+                first, second = positions[int(pattern)]
+                unpacked[group * 4 + first] = signed_values[group, 0]
+                unpacked[group * 4 + second] = signed_values[group, 1]
+            result[specification["id"]] = unpacked.reshape(specification["shape"])
+        else:
+            dtype = dtype_names[specification["dtype"]]
+            width = np.dtype(dtype).itemsize
+            end = start + specification["count"] * width
+            result[specification["id"]] = (
+                np.frombuffer(blob[start:end], dtype=dtype).copy().reshape(specification["shape"])
+            )
     return result
 
 
 def _requantize(value, rule, parameters):
-    if "shift" in rule:
+    if "multipliers" in rule:
+        source = np.asarray(value, dtype=np.int64)
+        axis = int(rule["axis"]) + 1  # Interpreter tensors include the batch dimension.
+        channel_count = source.shape[axis]
+        multipliers = np.asarray(parameters[rule["multipliers"]], dtype=np.int64).reshape(-1)
+        shifts = np.asarray(parameters[rule["shifts"]], dtype=np.uint8).reshape(-1)
+        if multipliers.size != channel_count or shifts.size != channel_count:
+            raise ValueError("per-channel requantize parameter count does not match its axis")
+        broadcast_shape = [1] * source.ndim
+        broadcast_shape[axis] = channel_count
+        scaled = source * multipliers.reshape(broadcast_shape)
+        channel_shifts = np.broadcast_to(shifts.reshape(broadcast_shape), source.shape)
+        result = np.empty_like(scaled)
+        for shift in np.unique(shifts):
+            selected = channel_shifts == shift
+            result[selected] = shift_nearest_away(scaled[selected], int(shift))
+    elif "shift" in rule:
         shift = int(np.asarray(parameters[rule["shift"]]).flat[0])
         result = shift_nearest_away(value, shift)
     elif "multiplier" in rule:
@@ -182,6 +223,32 @@ def _layer_norm(value, scale, gamma=None, beta=None):
     return saturate_i8(affine)
 
 
+def _rms_norm(value, scale, gamma):
+    """Integer RMSNorm with floor sqrt and per-element Q6 gamma."""
+    source = value.astype(np.int64)
+    length = source.shape[-1]
+    mean_square = np.sum(source * source, axis=-1, dtype=np.int64) // length
+    denominator = np.vectorize(lambda item: max(1, math.isqrt(int(item))))(mean_square)
+    normalized = np.trunc(source * scale / denominator[..., None]).astype(np.int64)
+    return saturate_i8(div_nearest_away(normalized * gamma.astype(np.int64), 64))
+
+
+def _rope(value, cosine, sine):
+    """Rotate adjacent feature pairs with signed Q1.14 coefficients."""
+    source = value.astype(np.int64)
+    pairs = source.reshape(*source.shape[:-1], source.shape[-1] // 2, 2)
+    even = pairs[..., 0]
+    odd = pairs[..., 1]
+    # Coefficients are stored as int32 because schema v2 has no int16 dtype;
+    # hardware consumes their signed low 16 bits.
+    cosine = cosine.astype(np.int16).astype(np.int64)
+    sine = sine.astype(np.int16).astype(np.int64)
+    rotated = np.empty_like(pairs, dtype=np.int8)
+    rotated[..., 0] = saturate_i8(div_nearest_away(even * cosine - odd * sine, 1 << 14))
+    rotated[..., 1] = saturate_i8(div_nearest_away(even * sine + odd * cosine, 1 << 14))
+    return rotated.reshape(source.shape)
+
+
 def _softmax(value):
     source = value.astype(np.int16)
     difference = np.clip(source.max(-1, keepdims=True) - source, 0, 255)
@@ -264,6 +331,31 @@ def _execute(inputs, config, parameters, trace=False):
                 parameters[bindings["gamma"]] if affine else None,
                 parameters[bindings["beta"]] if affine else None,
             )
+        elif operation == "rms_norm":
+            result = _rms_norm(
+                input_values[0],
+                attributes["output_scale"],
+                parameters[bindings["gamma"]],
+            )
+        elif operation == "rope":
+            result = _rope(
+                input_values[0],
+                parameters[bindings["cosine"]],
+                parameters[bindings["sine"]],
+            )
+        elif operation == "embedding":
+            token_ids = input_values[0].astype(np.uint8)
+            vocabulary_size = attributes["vocab_size"]
+            if np.any(token_ids >= vocabulary_size):
+                raise ValueError(f"{node['name']} token ID exceeds vocabulary")
+            result = parameters[bindings["weight"]][token_ids]
+        elif operation == "gather":
+            indices = input_values[1].astype(np.int64)
+            axis = attributes["axis"] + 1
+            axis_size = input_values[0].shape[axis]
+            if np.any(indices < 0) or np.any(indices >= axis_size):
+                raise ValueError(f"{node['name']} gather index exceeds axis dimension")
+            result = np.take(input_values[0], indices.reshape(-1), axis=axis)
         elif operation == "tensor_add":
             result = saturate_i8(
                 input_values[0].astype(np.int64) + input_values[1].astype(np.int64)
@@ -301,6 +393,20 @@ def _execute(inputs, config, parameters, trace=False):
             result = _requantize(input_values[0], attributes, parameters)
         elif operation == "softmax":
             result = _softmax(input_values[0])
+        elif operation == "masked_softmax":
+            values, mask = input_values
+            enabled = mask != 0
+            row_maximum = np.where(enabled, values, -128).max(axis=-1, keepdims=True)
+            differences = np.clip(row_maximum.astype(np.int16) - values, 0, 255)
+            exponent = np.take(SOFTMAX_Q7_LUT, differences)
+            exponent = np.where(enabled, exponent, 0)
+            denominator = exponent.astype(np.int64).sum(axis=-1, keepdims=True)
+            safe_denominator = np.maximum(denominator, 1)
+            result = np.where(
+                enabled,
+                np.minimum(127, (exponent * 128 + safe_denominator // 2) // safe_denominator),
+                0,
+            ).astype(np.int8)
         elif operation in {"reduce_mean", "reduce_sum", "reduce_max"}:
             axis = attributes["axis"] + 1
             if operation == "reduce_max":

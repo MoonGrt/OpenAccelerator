@@ -44,12 +44,36 @@
       "output_frac_bits": 7, "output_shape": [1, 4, 4], "parameters": {}
     },
     {
+      "attrs": {"axis": 1, "split_sizes": [1, 3]},
+      "inputs": ["tanh"], "name": "split_rows", "op": "split",
+      "outputs": ["tanh_top", "tanh_rest"],
+      "output_shapes": [[1, 1, 4], [1, 3, 4]],
+      "output_dtype": "int8", "output_frac_bits": 7, "parameters": {}
+    },
+    {
+      "attrs": {"axis": 1}, "inputs": ["tanh_top", "tanh_rest"],
+      "name": "join_rows", "op": "concat", "output": "tanh_joined",
+      "output_dtype": "int8", "output_frac_bits": 7,
+      "output_shape": [1, 4, 4], "parameters": {}
+    },
+    {
+      "attrs": {"starts": [0, 0, 0], "ends": [1, 1, 4], "steps": [1, 1, 1]},
+      "inputs": ["tanh_joined"], "name": "broadcast_row", "op": "slice",
+      "output": "broadcast_row", "output_dtype": "int8", "output_frac_bits": 7,
+      "output_shape": [1, 1, 4], "parameters": {}
+    },
+    {
+      "attrs": {"shape": [4]}, "inputs": ["broadcast_row"], "name": "broadcast_view",
+      "op": "reshape", "output": "broadcast_view", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [4], "parameters": {}
+    },
+    {
       "attrs": {"parameter": 0}, "inputs": ["batch_norm"], "name": "silu",
       "op": "silu", "output": "silu", "output_dtype": "int8",
       "output_frac_bits": 4, "output_shape": [1, 4, 4], "parameters": {}
     },
     {
-      "attrs": {}, "inputs": ["sigmoid", "tanh"], "name": "maximum",
+      "attrs": {}, "inputs": ["sigmoid", "broadcast_view"], "name": "maximum",
       "op": "tensor_max", "output": "maximum", "output_dtype": "int8",
       "output_frac_bits": 7, "output_shape": [1, 4, 4], "parameters": {}
     },
@@ -75,9 +99,27 @@
       "output_frac_bits": 7, "output_shape": [4], "parameters": {}
     },
     {
-      "attrs": {"out_features": 10}, "inputs": ["maximum_reduce"], "name": "classifier",
+      "attrs": {"elements": 4, "output_scale": 16},
+      "inputs": ["maximum_reduce"], "name": "rms_norm", "op": "rms_norm",
+      "output": "rms_norm", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [4], "parameters": {"gamma": 3}
+    },
+    {
+      "attrs": {"coefficient_fraction_bits": 14},
+      "inputs": ["rms_norm"], "name": "rope", "op": "rope",
+      "output": "rope", "output_dtype": "int8", "output_frac_bits": 4,
+      "output_shape": [4], "parameters": {"cosine": 4, "sine": 5}
+    },
+    {
+      "attrs": {"axis": -1},
+      "inputs": ["rope", "maximum_reduce"], "name": "masked_softmax",
+      "op": "masked_softmax", "output": "masked_softmax", "output_dtype": "int8",
+      "output_frac_bits": 7, "output_shape": [4], "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 10}, "inputs": ["masked_softmax"], "name": "classifier",
       "op": "linear", "output": "logits", "output_dtype": "int32",
-      "output_shape": [10], "parameters": {"bias": 4, "weight": 3}
+      "output_shape": [10], "parameters": {"bias": 7, "weight": 6}
     }
   ],
   "output": {
@@ -88,8 +130,11 @@
     {"count": 1, "dtype": "int32-le", "id": 0, "name": "batch_norm.multiplier", "shape": [1]},
     {"count": 1, "dtype": "int32-le", "id": 1, "name": "batch_norm.bias", "shape": [1]},
     {"count": 1, "dtype": "uint8", "id": 2, "name": "batch_norm.shift", "shape": [1]},
-    {"count": 40, "dtype": "int8", "id": 3, "name": "classifier.weight", "shape": [10, 4]},
-    {"count": 10, "dtype": "int32-le", "id": 4, "name": "classifier.bias", "shape": [10]}
+    {"count": 4, "dtype": "int8", "id": 3, "name": "rms_norm.gamma", "shape": [4]},
+    {"count": 2, "dtype": "int32-le", "id": 4, "name": "rope.cosine", "shape": [2]},
+    {"count": 2, "dtype": "int32-le", "id": 5, "name": "rope.sine", "shape": [2]},
+    {"count": 40, "dtype": "int8", "id": 6, "name": "classifier.weight", "shape": [10, 4]},
+    {"count": 10, "dtype": "int32-le", "id": 7, "name": "classifier.bias", "shape": [10]}
   ],
   "parameters": {"file": "params/parameters.bin", "manifest": "params/manifest.json"},
   "schema_version": 2

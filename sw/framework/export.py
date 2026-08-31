@@ -40,19 +40,62 @@ WEIGHTED_OPERATIONS = {
 }
 
 
-def fraction_bits(maximum: float) -> int:
+def fraction_bits(maximum: float, quantized_maximum: int = 127) -> int:
     if maximum <= 0:
         return 7
-    return max(0, min(15, int(math.floor(math.log2(127 / maximum)))))
+    return max(0, min(15, int(math.floor(math.log2(quantized_maximum / maximum)))))
 
 
 def digest_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def quantize_symmetric(value, bits):
+def quantize_symmetric(value, bits, quantized_maximum=127):
     scaled = np.rint(value * (1 << bits))
-    return np.clip(scaled, -127, 127).astype(np.int8)
+    return np.clip(scaled, -quantized_maximum, quantized_maximum).astype(np.int8)
+
+
+def pack_int4(value) -> bytes:
+    """Pack signed int4 values low-nibble first with canonical zero tail padding."""
+    flattened = np.asarray(value, dtype=np.int8).reshape(-1)
+    if np.any(flattened < -8) or np.any(flattened > 7):
+        raise ValueError("int4 parameter contains a value outside -8..7")
+    packed = np.zeros((flattened.size + 1) // 2, dtype=np.uint8)
+    packed |= (flattened[0::2].astype(np.uint8) & 0x0F)
+    if flattened.size > 1:
+        packed[: flattened[1::2].size] |= (flattened[1::2].astype(np.uint8) & 0x0F) << 4
+    return packed.tobytes()
+
+
+SPARSE_2OF4_PATTERNS = ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3))
+
+
+def sparsify_2of4(value) -> np.ndarray:
+    """Keep the two largest magnitudes per reduction group, ties by lower index."""
+    source = np.asarray(value, dtype=np.int8)
+    groups = source.reshape(source.shape[0], -1, 4)
+    sparse = np.zeros_like(groups)
+    for output in range(groups.shape[0]):
+        for group in range(groups.shape[1]):
+            selected = np.argsort(-np.abs(groups[output, group].astype(np.int16)), kind="stable")[:2]
+            sparse[output, group, selected] = groups[output, group, selected]
+            if np.any(sparse[output, group, selected] == 0):
+                raise ValueError("sparse2of4 quantization selected a zero stored value")
+    return sparse.reshape(source.shape)
+
+
+def pack_sparse_2of4(value) -> bytes:
+    """Encode each dense four-value group as two values plus a canonical pattern."""
+    groups = np.asarray(value, dtype=np.int8).reshape(-1, 4)
+    payload = bytearray()
+    pattern_codes = {positions: code for code, positions in enumerate(SPARSE_2OF4_PATTERNS)}
+    for group in groups:
+        positions = tuple(int(index) for index in np.flatnonzero(group))
+        if positions not in pattern_codes:
+            raise ValueError(f"sparse2of4 group must contain exactly two non-zero values: {group}")
+        payload.extend((int(group[positions[0]]) & 0xFF, int(group[positions[1]]) & 0xFF))
+        payload.append(pattern_codes[positions])
+    return bytes(payload)
 
 
 def round_away(value):
@@ -153,8 +196,12 @@ def quantize_parameters(config, state):
         if owner is None or owner[1] != "weight":
             continue
         raw = state[specification["name"]]
-        bits = fraction_bits(float(np.abs(raw).max()))
-        values[parameter_id] = quantize_symmetric(raw, bits)
+        int4 = specification["dtype"] == "int4"
+        maximum = 7 if int4 else 127
+        bits = fraction_bits(float(np.abs(raw).max()), maximum)
+        values[parameter_id] = quantize_symmetric(raw, bits, maximum)
+        if specification["dtype"] == "sparse2of4-int8":
+            values[parameter_id] = sparsify_2of4(values[parameter_id])
         weight_fraction_bits[owner[0]["name"]] = bits
 
     for parameter_id, specification in specifications.items():
@@ -212,8 +259,13 @@ def build_parameter_blob(specifications, values):
             blob.append(0)
 
         offset = len(blob)
-        dtype = PARAMETER_DTYPES[specification["dtype"]]
-        payload = np.asarray(values[parameter_id], dtype=dtype).reshape(-1).tobytes()
+        if specification["dtype"] == "int4":
+            payload = pack_int4(values[parameter_id])
+        elif specification["dtype"] == "sparse2of4-int8":
+            payload = pack_sparse_2of4(values[parameter_id])
+        else:
+            dtype = PARAMETER_DTYPES[specification["dtype"]]
+            payload = np.asarray(values[parameter_id], dtype=dtype).reshape(-1).tobytes()
         blob.extend(payload)
         records.append(
             {

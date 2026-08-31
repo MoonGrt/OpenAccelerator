@@ -1,0 +1,60 @@
+{
+  "name": "PerChannelRequantizeNetworkFixture",
+  "schema_version": 2,
+  "input": {
+    "tensor": "input",
+    "batch": 1,
+    "dtype": "int8",
+    "layout": "CHW",
+    "shape": [1, 2, 3],
+    "frac_bits": 7
+  },
+  "parameter_tensors": [
+    {"id": 0, "name": "requant.multipliers", "dtype": "int32-le", "shape": [2], "count": 2},
+    {"id": 1, "name": "requant.shifts", "dtype": "uint8", "shape": [2], "count": 2},
+    {"id": 2, "name": "classifier.weight", "dtype": "int8", "shape": [10, 6], "count": 60},
+    {"id": 3, "name": "classifier.bias", "dtype": "int32-le", "shape": [10], "count": 10}
+  ],
+  "nodes": [
+    {
+      "name": "requant",
+      "op": "requantize",
+      "inputs": ["input"],
+      "output": "requantized",
+      "output_shape": [1, 2, 3],
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "attrs": {"multipliers": 0, "shifts": 1, "axis": 1, "round": "nearest_away"},
+      "parameters": {}
+    },
+    {
+      "name": "flatten",
+      "op": "flatten",
+      "inputs": ["requantized"],
+      "output": "features",
+      "output_shape": [6],
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "attrs": {},
+      "parameters": {}
+    },
+    {
+      "name": "classifier",
+      "op": "linear",
+      "inputs": ["features"],
+      "output": "logits",
+      "output_shape": [10],
+      "output_dtype": "int32",
+      "attrs": {"out_features": 10},
+      "parameters": {"weight": 2, "bias": 3}
+    }
+  ],
+  "output": {
+    "tensor": "logits",
+    "dtype": "int32",
+    "shape": [10],
+    "classes": 10,
+    "emit_argmax": true
+  },
+  "parameters": {"manifest": "params/manifest.json", "file": "params/parameters.bin"}
+}

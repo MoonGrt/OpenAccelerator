@@ -1,0 +1,238 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 1, 4],
+    "tensor": "input"
+  },
+  "name": "TextEncoderNetworkFixture",
+  "nodes": [
+    {
+      "attrs": {"embedding_dim": 4, "vocab_size": 8},
+      "inputs": ["input"],
+      "name": "token_embedding",
+      "op": "embedding",
+      "output": "embedded_chw",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [1, 1, 4, 4],
+      "parameters": {"weight": 0}
+    },
+    {
+      "attrs": {"shape": [4, 4]},
+      "inputs": ["embedded_chw"],
+      "name": "token_view",
+      "op": "reshape",
+      "output": "tokens",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"embedding_dim": 4, "vocab_size": 8},
+      "inputs": ["input"],
+      "name": "mask_embedding",
+      "op": "embedding",
+      "output": "mask_chw",
+      "output_dtype": "int8",
+      "output_frac_bits": 0,
+      "output_shape": [1, 1, 4, 4],
+      "parameters": {"weight": 1}
+    },
+    {
+      "attrs": {"shape": [4, 4]},
+      "inputs": ["mask_chw"],
+      "name": "mask_view",
+      "op": "reshape",
+      "output": "mask",
+      "output_dtype": "int8",
+      "output_frac_bits": 0,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 4},
+      "inputs": ["tokens"],
+      "name": "query_projection",
+      "op": "linear",
+      "output": "query_raw",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {"bias": 3, "weight": 2},
+      "requantize": {"round": "nearest_away", "shift": 8}
+    },
+    {
+      "attrs": {"coefficient_fraction_bits": 14},
+      "inputs": ["query_raw"],
+      "name": "query_rope",
+      "op": "rope",
+      "output": "query",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {"cosine": 9, "sine": 10}
+    },
+    {
+      "attrs": {"out_features": 4},
+      "inputs": ["tokens"],
+      "name": "key_projection",
+      "op": "linear",
+      "output": "key_raw",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {"bias": 5, "weight": 4},
+      "requantize": {"round": "nearest_away", "shift": 8}
+    },
+    {
+      "attrs": {"coefficient_fraction_bits": 14},
+      "inputs": ["key_raw"],
+      "name": "key_rope",
+      "op": "rope",
+      "output": "key",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {"cosine": 9, "sine": 10}
+    },
+    {
+      "attrs": {"order": [1, 0]},
+      "inputs": ["key"],
+      "name": "key_transpose",
+      "op": "permute",
+      "output": "key_t",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 4},
+      "inputs": ["tokens"],
+      "name": "value_projection",
+      "op": "linear",
+      "output": "value",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {"bias": 7, "weight": 6},
+      "requantize": {"round": "nearest_away", "shift": 8}
+    },
+    {
+      "attrs": {"transpose_a": false, "transpose_b": false},
+      "inputs": ["query", "key_t"],
+      "name": "attention_scores",
+      "op": "matmul",
+      "output": "scores_i32",
+      "output_dtype": "int32",
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"multiplier": 1, "right_shift": 4, "round": "nearest_away"},
+      "inputs": ["scores_i32"],
+      "name": "attention_scale",
+      "op": "requantize",
+      "output": "scores",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"axis": -1},
+      "inputs": ["scores", "mask"],
+      "name": "masked_attention",
+      "op": "masked_softmax",
+      "output": "probability",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"transpose_a": false, "transpose_b": false},
+      "inputs": ["probability", "value"],
+      "name": "attention_context",
+      "op": "matmul",
+      "output": "context_i32",
+      "output_dtype": "int32",
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"multiplier": 1, "right_shift": 7, "round": "nearest_away"},
+      "inputs": ["context_i32"],
+      "name": "context_scale",
+      "op": "requantize",
+      "output": "context",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {},
+      "inputs": ["tokens", "context"],
+      "name": "attention_residual",
+      "op": "tensor_add",
+      "output": "encoded",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"axis": 0},
+      "inputs": ["encoded"],
+      "name": "token_mean",
+      "op": "reduce_mean",
+      "output": "features",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 10},
+      "inputs": ["features"],
+      "name": "classifier",
+      "op": "linear",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [10],
+      "parameters": {"bias": 12, "weight": 11}
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [10],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {"count": 32, "dtype": "int8", "id": 0, "name": "token_embedding.weight", "shape": [8, 4]},
+    {"count": 32, "dtype": "int8", "id": 1, "name": "mask_embedding.weight", "shape": [8, 4]},
+    {"count": 16, "dtype": "int8", "id": 2, "name": "query.weight", "shape": [4, 4]},
+    {"count": 4, "dtype": "int32-le", "id": 3, "name": "query.bias", "shape": [4]},
+    {"count": 16, "dtype": "int8", "id": 4, "name": "key.weight", "shape": [4, 4]},
+    {"count": 4, "dtype": "int32-le", "id": 5, "name": "key.bias", "shape": [4]},
+    {"count": 16, "dtype": "int8", "id": 6, "name": "value.weight", "shape": [4, 4]},
+    {"count": 4, "dtype": "int32-le", "id": 7, "name": "value.bias", "shape": [4]},
+    {"count": 1, "dtype": "uint8", "id": 8, "name": "qkv.shift", "shape": [1]},
+    {"count": 2, "dtype": "int32-le", "id": 9, "name": "rope.cosine", "shape": [2]},
+    {"count": 2, "dtype": "int32-le", "id": 10, "name": "rope.sine", "shape": [2]},
+    {"count": 40, "dtype": "int8", "id": 11, "name": "classifier.weight", "shape": [10, 4]},
+    {"count": 10, "dtype": "int32-le", "id": 12, "name": "classifier.bias", "shape": [10]}
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

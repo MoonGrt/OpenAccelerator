@@ -1,0 +1,114 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [3, 2, 2],
+    "tensor": "input"
+  },
+  "name": "DepthwiseTailNetworkFixture",
+  "nodes": [
+    {
+      "attrs": {
+        "groups": 3,
+        "kernel": [1, 1],
+        "out_channels": 3,
+        "padding": [0, 0],
+        "stride": [1, 1]
+      },
+      "inputs": ["input"],
+      "name": "depthwise",
+      "op": "depthwise_conv2d",
+      "output": "depthwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [3, 2, 2],
+      "parameters": {
+        "bias": 1,
+        "weight": 0
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 2
+      }
+    },
+    {
+      "attrs": {
+        "elements": 12
+      },
+      "inputs": ["depthwise"],
+      "name": "flatten",
+      "op": "flatten",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [12],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": ["flatten"],
+      "name": "classifier",
+      "op": "linear",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [10],
+      "parameters": {
+        "bias": 4,
+        "weight": 3
+      }
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [10],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {
+      "count": 3,
+      "dtype": "int8",
+      "id": 0,
+      "name": "depthwise.weight",
+      "shape": [3, 1, 1, 1]
+    },
+    {
+      "count": 3,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "depthwise.bias",
+      "shape": [3]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "depthwise.shift",
+      "shape": [1]
+    },
+    {
+      "count": 120,
+      "dtype": "int8",
+      "id": 3,
+      "name": "classifier.weight",
+      "shape": [10, 12]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "classifier.bias",
+      "shape": [10]
+    }
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

@@ -1,0 +1,106 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 1, 8],
+    "tensor": "input"
+  },
+  "name": "GatherNetworkFixture",
+  "nodes": [
+    {
+      "attrs": {"ends": [1, 1, 4], "starts": [0, 0, 0], "steps": [1, 1, 1]},
+      "inputs": ["input"],
+      "name": "select_data",
+      "op": "slice",
+      "output": "data_chw",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
+      "output_shape": [1, 1, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"shape": [4]},
+      "inputs": ["data_chw"],
+      "name": "flatten_data",
+      "op": "reshape",
+      "output": "data",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
+      "output_shape": [4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"ends": [1, 1, 6], "starts": [0, 0, 4], "steps": [1, 1, 1]},
+      "inputs": ["input"],
+      "name": "select_indices",
+      "op": "slice",
+      "output": "indices_chw",
+      "output_dtype": "int8",
+      "output_frac_bits": 0,
+      "output_shape": [1, 1, 2],
+      "parameters": {}
+    },
+    {
+      "attrs": {"shape": [2]},
+      "inputs": ["indices_chw"],
+      "name": "flatten_indices",
+      "op": "reshape",
+      "output": "indices",
+      "output_dtype": "int8",
+      "output_frac_bits": 0,
+      "output_shape": [2],
+      "parameters": {}
+    },
+    {
+      "attrs": {"axis": 0},
+      "inputs": ["data", "indices"],
+      "name": "gather_features",
+      "op": "gather",
+      "output": "selected",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
+      "output_shape": [2],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 10},
+      "inputs": ["selected"],
+      "name": "classifier",
+      "op": "linear",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [10],
+      "parameters": {"bias": 1, "weight": 0}
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [10],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {
+      "count": 20,
+      "dtype": "int8",
+      "id": 0,
+      "name": "classifier.weight",
+      "shape": [10, 2]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "classifier.bias",
+      "shape": [10]
+    }
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

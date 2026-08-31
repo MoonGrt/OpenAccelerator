@@ -1,0 +1,91 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 1, 4],
+    "tensor": "input"
+  },
+  "name": "EmbeddingNetworkFixture",
+  "nodes": [
+    {
+      "attrs": {"embedding_dim": 4, "vocab_size": 8},
+      "inputs": ["input"],
+      "name": "token_embedding",
+      "op": "embedding",
+      "output": "embedded",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [1, 1, 4, 4],
+      "parameters": {"weight": 0}
+    },
+    {
+      "attrs": {"axis": 2},
+      "inputs": ["embedded"],
+      "name": "token_mean",
+      "op": "reduce_mean",
+      "output": "mean",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [1, 1, 4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"shape": [4]},
+      "inputs": ["mean"],
+      "name": "flatten_features",
+      "op": "reshape",
+      "output": "features",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [4],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 10},
+      "inputs": ["features"],
+      "name": "classifier",
+      "op": "linear",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [10],
+      "parameters": {"bias": 2, "weight": 1}
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [10],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {
+      "count": 32,
+      "dtype": "int8",
+      "id": 0,
+      "name": "token_embedding.weight",
+      "shape": [8, 4]
+    },
+    {
+      "count": 40,
+      "dtype": "int8",
+      "id": 1,
+      "name": "classifier.weight",
+      "shape": [10, 4]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 2,
+      "name": "classifier.bias",
+      "shape": [10]
+    }
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

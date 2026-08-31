@@ -3,54 +3,29 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
 import sys
 from pathlib import Path
 
+from json_schema import JsonSchemaError, validate_json_schema
+from opcodes import ALL_OPERATIONS, OPCODE_FAMILIES
+
 SCHEMA_VERSION = 2
-ACTIVATIONS = {
-    "identity",
-    "relu",
-    "relu6",
-    "leaky_relu",
-    "hard_swish",
-    "gelu_approx",
-    "sigmoid",
-    "tanh",
-    "silu",
+SCHEMA_PATH = Path(__file__).with_name("schema") / "network-v2.schema.json"
+ACTIVATIONS = OPCODE_FAMILIES["activation"]
+CONVOLUTIONS = OPCODE_FAMILIES["convolution"]
+POOLS = OPCODE_FAMILIES["pooling"]
+OPS = ALL_OPERATIONS
+PARAM_DTYPES = {
+    "int4": 0,
+    "int8": 1,
+    "sparse2of4-int8": 0,
+    "uint8": 1,
+    "int32-le": 4,
 }
-CONVOLUTIONS = {"conv2d", "depthwise_conv2d", "pointwise_conv2d"}
-POOLS = {"max_pool2d", "avg_pool2d", "global_avg_pool2d"}
-OPS = (
-    CONVOLUTIONS
-    | POOLS
-    | ACTIVATIONS
-    | {"flatten", "linear", "layer_norm"}
-    | {
-        "reshape",
-        "permute",
-        "tensor_add",
-        "parameter_add",
-        "matmul",
-        "requantize",
-        "softmax",
-        "reduce_mean",
-        "layer_norm_affine",
-        "concat",
-        "batch_norm2d",
-        "tensor_mul",
-        "tensor_max",
-        "tensor_min",
-        "reduce_sum",
-        "reduce_max",
-        "pad2d",
-        "slice",
-        "resize_nearest2d",
-    }
-)
-PARAM_DTYPES = {"int8": 1, "uint8": 1, "int32-le": 4}
 
 
 class ConfigError(ValueError):
@@ -96,6 +71,21 @@ def _shape(value, field: str, ranks: set[int] | None = None) -> list[int]:
 
 def _elements(shape: list[int]) -> int:
     return math.prod(shape)
+
+
+def _broadcast_shape(lhs: list[int], rhs: list[int], field: str) -> list[int]:
+    """Return the NumPy trailing-axis broadcast shape or reject the pair."""
+    rank = max(len(lhs), len(rhs))
+    padded_lhs = [1] * (rank - len(lhs)) + lhs
+    padded_rhs = [1] * (rank - len(rhs)) + rhs
+    result = []
+    for axis, (lhs_dimension, rhs_dimension) in enumerate(zip(padded_lhs, padded_rhs)):
+        _require(
+            lhs_dimension == rhs_dimension or lhs_dimension == 1 or rhs_dimension == 1,
+            f"{field} cannot broadcast axis {axis}: {lhs_dimension} versus {rhs_dimension}",
+        )
+        result.append(max(lhs_dimension, rhs_dimension))
+    return result
 
 
 def _pair(value, field: str, allow_zero: bool = False) -> tuple[int, int]:
@@ -156,6 +146,23 @@ def _param(parameters: dict[int, dict], ident, dtype: str, shape: list[int], fie
     return ident
 
 
+def _weight_param(parameters: dict[int, dict], ident, shape: list[int], field: str) -> int:
+    """Validate a signed dense weight tensor supported by network MAC paths."""
+    _require(isinstance(ident, int) and ident in parameters, f"{field} has invalid parameter ID")
+    value = parameters[ident]
+    _require(
+        value["dtype"] in {"int4", "int8", "sparse2of4-int8"} and value["shape"] == shape,
+        f"{field} expects int4/int8/sparse2of4-int8 {shape}, "
+        f"got {value['dtype']} {value['shape']}",
+    )
+    if value["dtype"] == "sparse2of4-int8":
+        _require(
+            math.prod(shape[1:]) % 4 == 0,
+            f"{field} sparse2of4 reduction dimension must be divisible by four",
+        )
+    return ident
+
+
 def _v2_output_shape(
     node: dict, inputs: list[list[int]], parameters: dict[int, dict], prefix: str
 ) -> list[int]:
@@ -192,10 +199,9 @@ def _v2_output_shape(
             )
         elif op == "pointwise_conv2d":
             _require((kh, kw, groups) == (1, 1, 1), f"{prefix} pointwise shape is invalid")
-        _param(
+        _weight_param(
             parameters,
             params.get("weight"),
-            "int8",
             [out_channels, channels // groups, kh, kw],
             f"{prefix}.parameters.weight",
         )
@@ -211,19 +217,18 @@ def _v2_output_shape(
         _require(unary and 1 <= len(inputs[0]) <= 3, f"{prefix} linear input rank is invalid")
         features = attrs.get("out_features")
         _require(isinstance(features, int) and features > 0, f"{prefix}.out_features is invalid")
-        _param(
+        _weight_param(
             parameters,
             params.get("weight"),
-            "int8",
             [features, inputs[0][-1]],
             f"{prefix}.parameters.weight",
         )
         _param(parameters, params.get("bias"), "int32-le", [features], f"{prefix}.parameters.bias")
         return inputs[0][:-1] + [features]
-    if op in {"layer_norm", "layer_norm_affine"}:
+    if op in {"layer_norm", "layer_norm_affine", "rms_norm"}:
         _require(
             unary and attrs.get("elements") == inputs[0][-1] and attrs.get("output_scale") == 16,
-            f"{prefix} LayerNorm attributes are invalid",
+            f"{prefix} normalization attributes are invalid",
         )
         if op == "layer_norm_affine":
             _param(
@@ -236,7 +241,70 @@ def _v2_output_shape(
             _param(
                 parameters, params.get("beta"), "int8", [inputs[0][-1]], f"{prefix}.parameters.beta"
             )
+        elif op == "rms_norm":
+            _param(
+                parameters,
+                params.get("gamma"),
+                "int8",
+                [inputs[0][-1]],
+                f"{prefix}.parameters.gamma",
+            )
         return inputs[0]
+    if op == "rope":
+        _require(
+            unary and inputs[0][-1] % 2 == 0 and attrs.get("coefficient_fraction_bits", 14) == 14,
+            f"{prefix} RoPE requires an even last dimension and Q1.14 coefficients",
+        )
+        coefficient_shape = [inputs[0][-1] // 2]
+        _param(
+            parameters,
+            params.get("cosine"),
+            "int32-le",
+            coefficient_shape,
+            f"{prefix}.parameters.cosine",
+        )
+        _param(
+            parameters,
+            params.get("sine"),
+            "int32-le",
+            coefficient_shape,
+            f"{prefix}.parameters.sine",
+        )
+        return inputs[0]
+    if op == "embedding":
+        vocabulary_size = attrs.get("vocab_size")
+        embedding_dim = attrs.get("embedding_dim")
+        _require(
+            unary
+            and 1 <= len(inputs[0]) <= 3
+            and isinstance(vocabulary_size, int)
+            and 1 <= vocabulary_size <= 256
+            and isinstance(embedding_dim, int)
+            and embedding_dim > 0,
+            f"{prefix} embedding requires rank-1..3 token IDs, vocab_size 1..256, "
+            "and a positive embedding_dim",
+        )
+        _param(
+            parameters,
+            params.get("weight"),
+            "int8",
+            [vocabulary_size, embedding_dim],
+            f"{prefix}.parameters.weight",
+        )
+        return inputs[0] + [embedding_dim]
+    if op == "gather":
+        axis = attrs.get("axis")
+        _require(
+            len(inputs) == 2
+            and 1 <= len(inputs[0]) <= 4
+            and len(inputs[1]) == 1
+            and isinstance(axis, int)
+            and 0 <= axis < len(inputs[0]),
+            f"{prefix} gather requires a rank-1 index tensor and a valid static axis",
+        )
+        result = list(inputs[0])
+        result[axis] = inputs[1][0]
+        return result
     if op in ACTIVATIONS:
         _require(
             unary and attrs.get("parameter", 0) == _activation_parameter(op),
@@ -274,13 +342,11 @@ def _v2_output_shape(
         )
         return [inputs[0][axis] for axis in order]
     if op in {"tensor_add", "tensor_mul", "tensor_max", "tensor_min"}:
-        _require(
-            len(inputs) == 2 and inputs[0] == inputs[1],
-            f"{prefix} elementwise operation requires equal shapes",
-        )
+        _require(len(inputs) == 2, f"{prefix} elementwise operation requires two inputs")
+        output_shape = _broadcast_shape(inputs[0], inputs[1], prefix)
         if op == "tensor_mul":
             _require(node.get("requantize") is not None, f"{prefix} tensor_mul requires requantize")
-        return inputs[0]
+        return output_shape
     if op == "parameter_add":
         _require(unary, f"{prefix} parameter_add requires one activation input")
         _param(parameters, params.get("value"), "int8", inputs[0], f"{prefix}.parameters.value")
@@ -298,12 +364,15 @@ def _v2_output_shape(
         return ([a[0]] if len(a) == 3 else []) + [am, bn]
     if op == "requantize":
         _require(unary, f"{prefix} requantize requires one input")
-        _validate_requantize(attrs, parameters, f"{prefix}.attrs")
+        _validate_requantize(attrs, parameters, inputs[0], f"{prefix}.attrs")
         return inputs[0]
-    if op == "softmax":
+    if op in {"softmax", "masked_softmax"}:
+        expected_inputs = 2 if op == "masked_softmax" else 1
         _require(
-            unary and attrs.get("axis", -1) in {-1, len(inputs[0]) - 1},
-            f"{prefix} supports softmax on the last axis only",
+            len(inputs) == expected_inputs
+            and (op != "masked_softmax" or inputs[0] == inputs[1])
+            and attrs.get("axis", -1) in {-1, len(inputs[0]) - 1},
+            f"{prefix} supports {op} on the last axis with equal value/mask shapes",
         )
         return inputs[0]
     if op in {"reduce_mean", "reduce_sum", "reduce_max"}:
@@ -388,11 +457,28 @@ def _v2_output_shape(
     raise ConfigError(f"{prefix} has unsupported op {op!r}")
 
 
-def _validate_requantize(value, parameters: dict[int, dict], field: str) -> None:
+def _validate_requantize(
+    value, parameters: dict[int, dict], output_shape: list[int], field: str
+) -> None:
     _require(isinstance(value, dict), f"{field} must be an object")
-    modes = sum(key in value for key in ("shift", "multiplier", "divisor"))
+    channel_fields = ("multipliers", "shifts")
+    channel_mode = any(key in value for key in channel_fields)
+    modes = sum(key in value for key in ("shift", "multiplier", "divisor")) + channel_mode
     _require(modes == 1, f"{field} requires exactly one scaling mode")
-    if "shift" in value:
+    if channel_mode:
+        _require(
+            all(key in value for key in channel_fields),
+            f"{field} per-channel mode requires multipliers and shifts",
+        )
+        axis = value.get("axis")
+        _require(
+            isinstance(axis, int) and 0 <= axis < len(output_shape),
+            f"{field}.axis is invalid for output shape {output_shape}",
+        )
+        channels = output_shape[axis]
+        _param(parameters, value["multipliers"], "int32-le", [channels], f"{field}.multipliers")
+        _param(parameters, value["shifts"], "uint8", [channels], f"{field}.shifts")
+    elif "shift" in value:
         _param(parameters, value["shift"], "uint8", [1], f"{field}.shift")
     elif "multiplier" in value:
         _require(
@@ -408,6 +494,145 @@ def _validate_requantize(value, parameters: dict[int, dict], field: str) -> None
             f"{field}.divisor must be positive",
         )
     _require(value.get("round") == "nearest_away", f"{field}.round must be nearest_away")
+
+
+def _lower_split_nodes(config: dict) -> dict:
+    """Lower schema-level multi-output Split nodes to canonical Slice nodes.
+
+    The public schema can express one producer with multiple tensor outputs,
+    while the stable execution IR intentionally keeps one output per node. A
+    static split is exactly a set of disjoint row-major slices, so this lowering
+    preserves semantics without adding a multi-write transaction to every
+    backend scheduler.
+    """
+    result = copy.deepcopy(config)
+    input_spec = result.get("input", {})
+    tensors: dict[str, dict] = {
+        "input": {
+            "shape": input_spec.get("shape"),
+            "dtype": input_spec.get("dtype"),
+            "frac_bits": input_spec.get("frac_bits"),
+        }
+    }
+    lowered = []
+    for index, node in enumerate(result.get("nodes", [])):
+        if not isinstance(node, dict) or node.get("op") != "split":
+            if isinstance(node, dict):
+                prefix = f"nodes[{index}] ({node.get('name')})"
+                _require(
+                    "outputs" not in node and "output_shapes" not in node,
+                    f"{prefix} only split may declare multiple outputs",
+                )
+                _require(
+                    isinstance(node.get("output"), str) and "output_shape" in node,
+                    f"{prefix} requires output and output_shape",
+                )
+                tensors[node["output"]] = {
+                    "shape": node["output_shape"],
+                    "dtype": node.get("output_dtype"),
+                    "frac_bits": node.get("output_frac_bits"),
+                }
+            lowered.append(node)
+            continue
+
+        name = node.get("name")
+        prefix = f"nodes[{index}] ({name})"
+        inputs = node.get("inputs")
+        _require(
+            isinstance(inputs, list) and len(inputs) == 1 and inputs[0] in tensors,
+            f"{prefix} split requires one previously produced input",
+        )
+        _require(
+            "output" not in node and "output_shape" not in node,
+            f"{prefix} split uses outputs and output_shapes",
+        )
+        outputs = node.get("outputs")
+        output_shapes = node.get("output_shapes")
+        attrs = node.get("attrs")
+        _require(
+            isinstance(outputs, list)
+            and 2 <= len(outputs) <= 4
+            and all(isinstance(output, str) and output for output in outputs)
+            and len(set(outputs)) == len(outputs),
+            f"{prefix}.outputs must contain two to four unique tensor names",
+        )
+        _require(
+            isinstance(output_shapes, list) and len(output_shapes) == len(outputs),
+            f"{prefix}.output_shapes must match outputs",
+        )
+        _require(
+            isinstance(attrs, dict) and set(attrs) == {"axis", "split_sizes"},
+            f"{prefix}.attrs must contain only axis and split_sizes",
+        )
+        source = tensors[inputs[0]]
+        source_shape = _shape(source["shape"], f"{prefix} input shape", {1, 2, 3, 4})
+        axis = attrs["axis"]
+        split_sizes = attrs["split_sizes"]
+        _require(
+            isinstance(axis, int) and 0 <= axis < len(source_shape),
+            f"{prefix}.attrs.axis is invalid",
+        )
+        _require(
+            isinstance(split_sizes, list)
+            and len(split_sizes) == len(outputs)
+            and all(isinstance(size, int) and size > 0 for size in split_sizes)
+            and sum(split_sizes) == source_shape[axis],
+            f"{prefix}.attrs.split_sizes must be positive and sum to axis {axis}",
+        )
+        _require(
+            node.get("parameters") == {} and node.get("requantize") is None,
+            f"{prefix} split cannot bind parameters or requantize",
+        )
+        _require(
+            node.get("output_dtype") == source["dtype"]
+            and node.get("output_frac_bits") == source["frac_bits"],
+            f"{prefix} split must preserve input dtype and fractional bits",
+        )
+
+        start = 0
+        for part, (output, size, declared_shape) in enumerate(
+            zip(outputs, split_sizes, output_shapes)
+        ):
+            expected_shape = list(source_shape)
+            expected_shape[axis] = size
+            _require(
+                output not in tensors,
+                f"{prefix}.outputs[{part}] must be a new tensor",
+            )
+            _require(
+                declared_shape == expected_shape,
+                f"{prefix}.output_shapes[{part}] expected {expected_shape}, got {declared_shape}",
+            )
+            starts = [0] * len(source_shape)
+            ends = list(source_shape)
+            steps = [1] * len(source_shape)
+            starts[axis] = start
+            ends[axis] = start + size
+            lowered.append(
+                {
+                    "name": f"{name}__part{part}",
+                    "op": "slice",
+                    "inputs": list(inputs),
+                    "output": output,
+                    "output_shape": expected_shape,
+                    "output_dtype": node["output_dtype"],
+                    **(
+                        {"output_frac_bits": node["output_frac_bits"]}
+                        if node["output_dtype"] == "int8"
+                        else {}
+                    ),
+                    "attrs": {"starts": starts, "ends": ends, "steps": steps},
+                    "parameters": {},
+                }
+            )
+            tensors[output] = {
+                "shape": expected_shape,
+                "dtype": node["output_dtype"],
+                "frac_bits": node.get("output_frac_bits"),
+            }
+            start += size
+    result["nodes"] = lowered
+    return result
 
 
 def _validate_v2(config: dict) -> dict:
@@ -437,23 +662,32 @@ def _validate_v2(config: dict) -> dict:
             isinstance(name, str) and name and name not in node_names,
             f"{prefix}.name must be unique",
         )
+        node_context = f"{prefix} ({name})"
         _require(
             isinstance(inputs, list) and inputs and all(isinstance(item, str) for item in inputs),
-            f"{prefix}.inputs must be tensor names",
+            f"{node_context}.inputs must be tensor names",
         )
+        missing_inputs = [item for item in inputs if item not in tensors]
         _require(
-            all(item in tensors for item in inputs), f"{prefix} references undefined/future tensor"
+            not missing_inputs,
+            f"{node_context} references undefined/future tensor(s) {missing_inputs}",
         )
         _require(
             isinstance(output, str) and output and output not in tensors,
-            f"{prefix}.output must be a new tensor",
+            f"{node_context}.output must be a new tensor",
         )
+        if node.get("op") == "gather":
+            _require(
+                len(inputs) == 2 and tensors[inputs[1]]["dtype"] == "int8",
+                f"{node_context} gather index tensor must be int8",
+            )
         computed = _v2_output_shape(
-            node, [tensors[item]["shape"] for item in inputs], parameters, prefix
+            node, [tensors[item]["shape"] for item in inputs], parameters, node_context
         )
+        declared_shape = _shape(node.get("output_shape"), f"{node_context}.output_shape")
         _require(
-            _shape(node.get("output_shape"), f"{prefix}.output_shape") == computed,
-            f"{prefix}.output_shape should be {computed}",
+            declared_shape == computed,
+            f"{node_context}.output_shape expected {computed}, got {declared_shape}",
         )
         dtype = node.get("output_dtype", "int8")
         _require(dtype in {"int8", "int32"}, f"{prefix}.output_dtype is invalid")
@@ -465,9 +699,17 @@ def _validate_v2(config: dict) -> dict:
         else:
             _require(frac is None, f"{prefix} int32 output must not declare frac bits")
         requantize = node.get("requantize")
+        if requantize is None and node.get("op") == "requantize":
+            requantize = node.get("attrs")
         if requantize is not None:
             _require(dtype == "int8", f"{prefix} requantize requires int8 output")
-            _validate_requantize(requantize, parameters, f"{prefix}.requantize")
+            _validate_requantize(requantize, parameters, computed, f"{prefix}.requantize")
+            if "multipliers" in requantize:
+                _require(
+                    node.get("op") in CONVOLUTIONS | {"linear", "matmul", "requantize"},
+                    f"{prefix} per-channel requantize is supported on convolution, linear, "
+                    "matmul, or requantize nodes",
+                )
         tensors[output] = {"shape": computed, "dtype": dtype, "frac_bits": frac, "producer": index}
         node_names.add(name)
     output = config.get("output")
@@ -495,11 +737,15 @@ def _validate_v2(config: dict) -> dict:
 
 
 def validate_network(config: dict) -> dict:
+    try:
+        validate_json_schema(config, SCHEMA_PATH)
+    except JsonSchemaError as error:
+        raise ConfigError(f"schema validation failed: {error}") from error
     _require(isinstance(config.get("name"), str) and config["name"], "name is required")
     _require(
         config.get("schema_version") == SCHEMA_VERSION, f"schema_version must be {SCHEMA_VERSION}"
     )
-    return _validate_v2(config)
+    return _validate_v2(_lower_split_nodes(config))
 
 
 def network_sha(config: dict) -> str:
@@ -515,9 +761,27 @@ def parameter_counts(config: dict) -> dict[str, int]:
     tensors = parameter_tensors(config)
     return {
         "tensors": len(tensors),
+        "int4": sum(item["count"] for item in tensors if item["dtype"] == "int4"),
+        "sparse2of4": sum(
+            item["count"] for item in tensors if item["dtype"] == "sparse2of4-int8"
+        ),
         "int8": sum(item["count"] for item in tensors if item["dtype"] in {"int8", "uint8"}),
         "int32": sum(item["count"] for item in tensors if item["dtype"] == "int32-le"),
     }
+
+
+def parameter_payload_bytes(specification: dict) -> int:
+    """Return canonical on-disk bytes for one logical parameter tensor.
+
+    Signed int4 tensors pack consecutive logical elements low-nibble first.
+    An odd final element uses the low nibble and requires a zero high nibble.
+    The runtime expands each nibble before presenting it on ``param_data``.
+    """
+    if specification["dtype"] == "int4":
+        return (specification["count"] + 1) // 2
+    if specification["dtype"] == "sparse2of4-int8":
+        return specification["count"] // 4 * 3
+    return specification["count"] * PARAM_DTYPES[specification["dtype"]]
 
 
 def _safe_relative(path: str, field: str) -> Path:
@@ -561,8 +825,27 @@ def _validate_v2_artifact(config: dict, root: Path, manifest: dict, digest: str)
             f"{prefix}.offset_bytes must be aligned and non-overlapping",
         )
         _require(all(byte == 0 for byte in contents[end:offset]), f"{prefix} padding must be zero")
-        end = offset + entry["count"] * PARAM_DTYPES[entry["dtype"]]
+        payload_bytes = parameter_payload_bytes(entry)
+        _require(
+            entry.get("byte_size") == payload_bytes,
+            f"{prefix}.byte_size does not match encoded tensor size",
+        )
+        end = offset + payload_bytes
         _require(end <= len(contents), f"{prefix} exceeds parameters.bin")
+        if entry["dtype"] == "int4" and entry["count"] % 2:
+            _require(
+                contents[end - 1] & 0xF0 == 0,
+                f"{prefix} odd int4 tensor must zero its unused high nibble",
+            )
+        if entry["dtype"] == "sparse2of4-int8":
+            _require(entry["count"] % 4 == 0, f"{prefix} sparse2of4 count must divide by four")
+            for group in range(entry["count"] // 4):
+                value0, value1, pattern = contents[offset + group * 3 : offset + group * 3 + 3]
+                _require(pattern < 6, f"{prefix} has invalid sparse2of4 pattern {pattern}")
+                _require(
+                    value0 != 0 and value1 != 0,
+                    f"{prefix} sparse2of4 stored values must both be non-zero",
+                )
     _require(all(byte == 0 for byte in contents[end:]), "trailing parameter padding must be zero")
 
 

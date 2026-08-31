@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openchips.org/openaccel/schema/network-v2.schema.json",
+  "title": "OpenAccel static network configuration",
+  "description": "Backend-neutral, batch-one, statically shaped inference graph.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "input",
+    "parameter_tensors",
+    "nodes",
+    "output",
+    "parameters"
+  ],
+  "properties": {
+    "schema_version": {"const": 2},
+    "name": {"type": "string", "minLength": 1},
+    "input": {"$ref": "#/$defs/input"},
+    "parameter_tensors": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/parameter_tensor"}
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/node"}
+    },
+    "output": {"$ref": "#/$defs/output"},
+    "parameters": {"$ref": "#/$defs/artifacts"}
+  },
+  "$defs": {
+    "positive_shape": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {"type": "integer", "minimum": 1}
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["batch", "dtype", "frac_bits", "layout", "shape", "tensor"],
+      "properties": {
+        "batch": {"const": 1},
+        "dtype": {"const": "int8"},
+        "frac_bits": {"type": "integer", "minimum": 0, "maximum": 7},
+        "layout": {"enum": ["CHW"]},
+        "shape": {"$ref": "#/$defs/positive_shape"},
+        "tensor": {"const": "input"}
+      }
+    },
+    "parameter_tensor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "dtype", "shape", "count"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "name": {"type": "string", "minLength": 1},
+        "dtype": {
+          "enum": ["int4", "int8", "sparse2of4-int8", "uint8", "int32-le"]
+        },
+        "shape": {"$ref": "#/$defs/positive_shape"},
+        "count": {"type": "integer", "minimum": 1}
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "op",
+        "inputs",
+        "output_dtype",
+        "attrs",
+        "parameters"
+      ],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "op": {"$ref": "opcodes.schema.json"},
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "output": {"type": "string", "minLength": 1},
+        "output_shape": {"$ref": "#/$defs/positive_shape"},
+        "outputs": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "output_shapes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {"$ref": "#/$defs/positive_shape"}
+        },
+        "output_dtype": {"enum": ["int8", "int32"]},
+        "output_frac_bits": {"type": "integer", "minimum": 0, "maximum": 7},
+        "attrs": {"type": "object"},
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 65535}
+        },
+        "requantize": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["round"],
+          "properties": {
+            "round": {"const": "nearest_away"},
+            "shift": {"type": "integer", "minimum": 0, "maximum": 63},
+            "multiplier": {"type": "integer"},
+            "right_shift": {"type": "integer", "minimum": 0, "maximum": 63},
+            "multipliers": {"type": "integer", "minimum": 0, "maximum": 65535},
+            "shifts": {"type": "integer", "minimum": 0, "maximum": 65535},
+            "axis": {"type": "integer", "minimum": 0, "maximum": 3},
+            "divisor": {"type": "integer", "minimum": 1}
+          }
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tensor", "dtype", "shape", "classes", "emit_argmax"],
+      "properties": {
+        "tensor": {"type": "string", "minLength": 1},
+        "dtype": {"const": "int32"},
+        "shape": {"$ref": "#/$defs/positive_shape"},
+        "classes": {"type": "integer", "minimum": 1, "maximum": 65536},
+        "emit_argmax": {"const": true}
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest", "file"],
+      "properties": {
+        "manifest": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

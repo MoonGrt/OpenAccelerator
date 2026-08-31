@@ -1,0 +1,50 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 1, 1],
+    "tensor": "input"
+  },
+  "name": "ValidMinimal",
+  "nodes": [
+    {
+      "attrs": {"shape": [1]},
+      "inputs": ["input"],
+      "name": "flatten",
+      "op": "reshape",
+      "output": "flat",
+      "output_dtype": "int8",
+      "output_frac_bits": 7,
+      "output_shape": [1],
+      "parameters": {}
+    },
+    {
+      "attrs": {"out_features": 2},
+      "inputs": ["flat"],
+      "name": "classifier",
+      "op": "linear",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [2],
+      "parameters": {"bias": 1, "weight": 0}
+    }
+  ],
+  "output": {
+    "classes": 2,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [2],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [
+    {"count": 2, "dtype": "int8", "id": 0, "name": "classifier.weight", "shape": [2, 1]},
+    {"count": 2, "dtype": "int32-le", "id": 1, "name": "classifier.bias", "shape": [2]}
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

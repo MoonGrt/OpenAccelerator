@@ -1,0 +1,36 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [1, 1, 1],
+    "tensor": "input"
+  },
+  "name": "InvalidUnknownOp",
+  "nodes": [
+    {
+      "attrs": {},
+      "inputs": ["input"],
+      "name": "bad_node",
+      "op": "not_an_openaccel_operation",
+      "output": "logits",
+      "output_dtype": "int32",
+      "output_shape": [1],
+      "parameters": {}
+    }
+  ],
+  "output": {
+    "classes": 1,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [1],
+    "tensor": "logits"
+  },
+  "parameter_tensors": [],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}
