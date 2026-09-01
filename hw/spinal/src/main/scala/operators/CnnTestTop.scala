@@ -13,6 +13,15 @@ class CnnTestTop extends Component {
     val bias = in SInt (32 bits); val convResult = out SInt (32 bits)
     val depthwiseResult = out SInt (32 bits); val pointwiseResult = out SInt (32 bits)
     val fullyConnectedResult = out SInt (32 bits)
+    val channelDepthwiseInputValid = in Bool ()
+    val channelDepthwiseInputReady = out Bool ()
+    val channelDepthwiseInputData = in Bits (64 bits)
+    val channelDepthwiseWeightData = in Bits (64 bits)
+    val channelDepthwiseBiasData = in Bits (64 bits)
+    val channelDepthwiseLaneMask = in Bits (2 bits)
+    val channelDepthwiseOutputValid = out Bool ()
+    val channelDepthwiseOutputReady = in Bool ()
+    val channelDepthwiseOutputData = out Bits (64 bits)
     val gapInputValid = in Bool (); val gapInputReady = out Bool ()
     val gapInputData = in SInt (8 bits); val gapOutputValid = out Bool ()
     val gapOutputReady = in Bool (); val gapOutputData = out SInt (8 bits)
@@ -32,6 +41,26 @@ class CnnTestTop extends Component {
   val dense = new FullyConnected(4)
   dense.io.inputData := io.inputData; dense.io.weightData := io.weightData
   dense.io.bias := io.bias; io.fullyConnectedResult := dense.io.result
+  val channelDepthwise = new DepthwiseChannelEngine
+  channelDepthwise.io.inputValid := io.channelDepthwiseInputValid
+  io.channelDepthwiseInputReady := channelDepthwise.io.inputReady
+  for (lane <- 0 until 2) {
+    channelDepthwise.io.laneMask(lane) := io.channelDepthwiseLaneMask(lane)
+    channelDepthwise.io.biasData(lane) :=
+      io.channelDepthwiseBiasData(lane * 32 + 31 downto lane * 32).asSInt
+    for (tap <- 0 until 4) {
+      val packedIndex = lane * 4 + tap
+      channelDepthwise.io.inputData(lane)(tap) :=
+        io.channelDepthwiseInputData(packedIndex * 8 + 7 downto packedIndex * 8).asSInt
+      channelDepthwise.io.weightData(lane)(tap) :=
+        io.channelDepthwiseWeightData(packedIndex * 8 + 7 downto packedIndex * 8).asSInt
+    }
+  }
+  io.channelDepthwiseOutputValid := channelDepthwise.io.outputValid
+  channelDepthwise.io.outputReady := io.channelDepthwiseOutputReady
+  for (lane <- 0 until 2)
+    io.channelDepthwiseOutputData(lane * 32 + 31 downto lane * 32) :=
+      channelDepthwise.io.outputData(lane).asBits
   val gap = new GlobalAveragePool(5)
   gap.io.inputValid := io.gapInputValid; io.gapInputReady := gap.io.inputReady
   gap.io.inputData := io.gapInputData; io.gapOutputValid := gap.io.outputValid

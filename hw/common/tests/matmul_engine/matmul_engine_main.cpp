@@ -17,6 +17,9 @@
 #ifndef NETWORK_ARRAY_MAX_K
 #define NETWORK_ARRAY_MAX_K 32
 #endif
+#ifndef NETWORK_WEIGHT_WIDTH
+#define NETWORK_WEIGHT_WIDTH 8
+#endif
 
 namespace {
 
@@ -146,7 +149,9 @@ int main(int argc, char **argv) {
     fail("oversized configuration was accepted");
   dut.cfg_valid = 0;
 
-  runCase(dut, 1, 1, 1, {-128}, {127});
+  constexpr int weightMinimum = -(1 << (NETWORK_WEIGHT_WIDTH - 1));
+  constexpr int weightMaximum = (1 << (NETWORK_WEIGHT_WIDTH - 1)) - 1;
+  runCase(dut, 1, 1, 1, {-128}, {static_cast<int8_t>(weightMaximum)});
 
   const int edgeM = std::min(3, NETWORK_ARRAY_M);
   const int edgeN = std::min(2, NETWORK_ARRAY_N);
@@ -155,18 +160,20 @@ int main(int argc, char **argv) {
   std::vector<int8_t> edgeB(edgeK * edgeN);
   for (size_t index = 0; index < edgeA.size(); ++index)
     edgeA[index] = static_cast<int8_t>((index * 29 + 7) % 255 - 127);
+  constexpr int weightValues = weightMaximum - weightMinimum + 1;
   for (size_t index = 0; index < edgeB.size(); ++index)
-    edgeB[index] = static_cast<int8_t>((index * 43 + 11) % 255 - 127);
+    edgeB[index] = static_cast<int8_t>((index * 13 + 3) % weightValues + weightMinimum);
   runCase(dut, edgeM, edgeN, edgeK, edgeA, edgeB);
 
   std::mt19937 generator(2026);
   std::uniform_int_distribution<int> values(-128, 127);
+  std::uniform_int_distribution<int> weights(weightMinimum, weightMaximum);
   std::vector<int8_t> fullA(NETWORK_ARRAY_M * NETWORK_ARRAY_MAX_K);
   std::vector<int8_t> fullB(NETWORK_ARRAY_MAX_K * NETWORK_ARRAY_N);
   for (auto &value : fullA)
     value = static_cast<int8_t>(values(generator));
   for (auto &value : fullB)
-    value = static_cast<int8_t>(values(generator));
+    value = static_cast<int8_t>(weights(generator));
   runCase(dut, NETWORK_ARRAY_M, NETWORK_ARRAY_N, NETWORK_ARRAY_MAX_K, fullA, fullB);
 
   // Exercise the real RTL engine as a 4x4 blocked implementation of a
@@ -179,7 +186,7 @@ int main(int argc, char **argv) {
     for (auto &value : largeA)
       value = static_cast<int8_t>(values(generator));
     for (auto &value : largeB)
-      value = static_cast<int8_t>(values(generator));
+      value = static_cast<int8_t>(weights(generator));
     const uint64_t before = simulationCycles;
     for (int rowBase = 0; rowBase < dimension; rowBase += NETWORK_ARRAY_M) {
       for (int colBase = 0; colBase < dimension; colBase += NETWORK_ARRAY_N) {
@@ -201,6 +208,6 @@ int main(int argc, char **argv) {
                 static_cast<unsigned long long>(blockedCycles));
   }
 
-  std::puts("MatMulEngine regression: PASS");
+  std::printf("MatMulEngine int8 x int%d regression: PASS\n", NETWORK_WEIGHT_WIDTH);
   return 0;
 }

@@ -2,21 +2,21 @@ package memory.local
 
 import spinal.core._
 
-/** Small ready/valid signed-int8 FIFO for composing operator pipelines. */
-class StreamFIFO(depth: Int = 4) extends Component {
-  require(depth >= 1)
+/** Parameterized ready/valid FIFO for composing operator pipelines. */
+class StreamFIFO(depth: Int = 4, dataWidth: Int = 8) extends Component {
+  require(depth >= 1 && dataWidth >= 1)
   private val pointerWidth = math.max(1, log2Up(depth))
   private val countWidth = math.max(1, log2Up(depth + 1))
   val io = new Bundle {
     val inputValid = in Bool ()
     val inputReady = out Bool ()
-    val inputData = in SInt (8 bits)
+    val inputData = in SInt (dataWidth bits)
     val outputValid = out Bool ()
     val outputReady = in Bool ()
-    val outputData = out SInt (8 bits)
+    val outputData = out SInt (dataWidth bits)
   }
 
-  val memory = Vec(Reg(SInt(8 bits)), depth)
+  val memory = Vec(Reg(SInt(dataWidth bits)), depth)
   val readPointer = Reg(UInt(pointerWidth bits)) init 0
   val writePointer = Reg(UInt(pointerWidth bits)) init 0
   val count = Reg(UInt(countWidth bits)) init 0

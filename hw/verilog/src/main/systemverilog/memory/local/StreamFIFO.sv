@@ -1,21 +1,22 @@
 // Parameter-derived counter widths are range-checked by the protocol FSM.
 /* verilator lint_off WIDTH */
-// Small ready/valid signed-int8 FIFO for composing operator pipelines.
+// Parameterized ready/valid FIFO for composing operator pipelines.
 module StreamFIFO #(
-  parameter integer DEPTH = 4
+  parameter integer DEPTH = 4,
+  parameter integer DATA_WIDTH = 8
 ) (
   input  wire              clk,
   input  wire              reset,
   input  wire              input_valid,
   output wire              input_ready,
-  input  wire signed [7:0] input_data,
+  input  wire signed [DATA_WIDTH-1:0] input_data,
   output wire              output_valid,
   input  wire              output_ready,
-  output wire signed [7:0] output_data
+  output wire signed [DATA_WIDTH-1:0] output_data
 );
   localparam integer POINTER_WIDTH = DEPTH <= 1 ? 1 : $clog2(DEPTH);
   localparam integer COUNT_WIDTH = $clog2(DEPTH + 1);
-  reg signed [7:0] memory [0:DEPTH-1];
+  reg signed [DATA_WIDTH-1:0] memory [0:DEPTH-1];
   reg [POINTER_WIDTH-1:0] read_pointer;
   reg [POINTER_WIDTH-1:0] write_pointer;
   reg [COUNT_WIDTH-1:0] count;
@@ -23,8 +24,8 @@ module StreamFIFO #(
   wire pop = output_valid && output_ready;
 
   initial begin
-    if (DEPTH < 1)
-      $error("StreamFIFO requires DEPTH >= 1");
+    if (DEPTH < 1 || DATA_WIDTH < 1)
+      $error("StreamFIFO parameters must be positive");
   end
 
   assign input_ready = count < DEPTH;

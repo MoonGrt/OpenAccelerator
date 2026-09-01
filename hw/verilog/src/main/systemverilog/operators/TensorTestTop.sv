@@ -26,7 +26,13 @@ module TensorTestTop (
   input  wire signed [7:0]  layout_input_data,
   output wire               layout_output_valid,
   input  wire               layout_output_ready,
-  output wire signed [7:0]  layout_output_data
+  output wire signed [7:0]  layout_output_data,
+  input  wire               split_input_valid,
+  output wire               split_input_ready,
+  input  wire        [7:0]  split_input_data,
+  output wire        [1:0]  split_output_valid,
+  input  wire        [1:0]  split_output_ready,
+  output wire        [15:0] split_output_data
 );
   Elementwise elementwise (
     .lhs(element_lhs), .rhs(element_rhs), .mode(element_mode),
@@ -51,5 +57,11 @@ module TensorTestTop (
     .input_valid(layout_input_valid), .input_ready(layout_input_ready),
     .input_data(layout_input_data), .output_valid(layout_output_valid),
     .output_ready(layout_output_ready), .output_data(layout_output_data)
+  );
+  Split split (
+    .clk(clk), .reset(reset),
+    .input_valid(split_input_valid), .input_ready(split_input_ready),
+    .input_data(split_input_data), .output_valid(split_output_valid),
+    .output_ready(split_output_ready), .output_data(split_output_data)
   );
 endmodule

@@ -15,6 +15,15 @@ module CnnTestTop (
   output wire signed [31:0] depthwise_result,
   output wire signed [31:0] pointwise_result,
   output wire signed [31:0] fully_connected_result,
+  input  wire               channel_depthwise_input_valid,
+  output wire               channel_depthwise_input_ready,
+  input  wire        [63:0] channel_depthwise_input_data,
+  input  wire        [63:0] channel_depthwise_weight_data,
+  input  wire        [63:0] channel_depthwise_bias_data,
+  input  wire         [1:0] channel_depthwise_lane_mask,
+  output wire               channel_depthwise_output_valid,
+  input  wire               channel_depthwise_output_ready,
+  output wire        [63:0] channel_depthwise_output_data,
   input  wire               gap_input_valid,
   output wire               gap_input_ready,
   input  wire signed [7:0]  gap_input_data,
@@ -41,6 +50,18 @@ module CnnTestTop (
   FullyConnected #(.INPUTS(4)) fully_connected (
     .input_data(conv_input_data), .weight_data(conv_weight_data),
     .bias(conv_bias), .result(fully_connected_result)
+  );
+  DepthwiseChannelEngine #(.CHANNEL_LANES(2), .KERNEL_TAPS(4)) channel_depthwise (
+    .clk(clk), .reset(reset),
+    .input_valid(channel_depthwise_input_valid),
+    .input_ready(channel_depthwise_input_ready),
+    .input_data(channel_depthwise_input_data),
+    .weight_data(channel_depthwise_weight_data),
+    .bias_data(channel_depthwise_bias_data),
+    .lane_mask(channel_depthwise_lane_mask),
+    .output_valid(channel_depthwise_output_valid),
+    .output_ready(channel_depthwise_output_ready),
+    .output_data(channel_depthwise_output_data)
   );
   GlobalAveragePool #(.ELEMENTS(5)) global_average_pool (
     .clk(clk), .reset(reset),

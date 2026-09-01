@@ -1,7 +1,7 @@
 package operators
 
 import spinal.core._
-import operators.tensor.{Concat, Elementwise, Flatten, LayoutConvert}
+import operators.tensor.{Concat, Elementwise, Flatten, LayoutConvert, Split}
 
 /** Elementwise and tensor-layout family used by the component regression. */
 class TensorTestTop extends Component {
@@ -19,6 +19,9 @@ class TensorTestTop extends Component {
     val layoutInputValid = in Bool (); val layoutInputReady = out Bool ()
     val layoutInputData = in SInt (8 bits); val layoutOutputValid = out Bool ()
     val layoutOutputReady = in Bool (); val layoutOutputData = out SInt (8 bits)
+    val splitInputValid = in Bool (); val splitInputReady = out Bool ()
+    val splitInputData = in Bits (8 bits); val splitOutputValid = out Bits (2 bits)
+    val splitOutputReady = in Bits (2 bits); val splitOutputData = out Bits (16 bits)
   }
   val elementwise = new Elementwise
   elementwise.io.lhs := io.lhs; elementwise.io.rhs := io.rhs; elementwise.io.mode := io.mode
@@ -37,4 +40,10 @@ class TensorTestTop extends Component {
   layout.io.inputValid := io.layoutInputValid; io.layoutInputReady := layout.io.inputReady
   layout.io.inputData := io.layoutInputData; io.layoutOutputValid := layout.io.outputValid
   layout.io.outputReady := io.layoutOutputReady; io.layoutOutputData := layout.io.outputData
+  val split = new Split
+  split.io.inputValid := io.splitInputValid; io.splitInputReady := split.io.inputReady
+  split.io.inputData := io.splitInputData; split.io.outputReady := io.splitOutputReady
+  io.splitOutputValid := split.io.outputValid
+  for (port <- 0 until 2)
+    io.splitOutputData(port * 8 + 7 downto port * 8) := split.io.outputData(port)
 }

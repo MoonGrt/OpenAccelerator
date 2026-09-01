@@ -10,15 +10,25 @@ private case class MatrixConfig() extends Bundle {
 }
 
 /** Runtime-sized blocked matrix engine backed by this backend's systolic array. */
-private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Component {
+private class MatMulEngineCore(
+    rows: Int,
+    cols: Int,
+    maxK: Int,
+    weightWidth: Int,
+    sparse2of4: Boolean
+) extends Component {
   val io = new Bundle {
     val cfg = slave Stream (MatrixConfig())
     val a = slave Stream (SInt(8 bits))
-    val b = slave Stream (SInt(8 bits))
+    val b = slave Stream (SInt(weightWidth bits))
+    val bStorageData = in SInt (32 bits)
     val start = slave Stream (Bool())
     val c = master Stream (SInt(32 bits))
   }
-  val array = new SystolicArray(SystolicConfig(rows, cols, maxK, exportBoundary = false))
+  val array = if (sparse2of4) None
+  else Some(new SystolicArray(
+    SystolicConfig(rows, cols, maxK, weightWidth = weightWidth, exportBoundary = false)
+  ))
   object State extends SpinalEnum {
     val load, clear, run, output = newElement()
   }
@@ -31,37 +41,47 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
   val cycle = Reg(UInt(16 bits)) init 0
   val outputCount = Reg(UInt(16 bits)) init 0
   val aMemory = Mem(SInt(8 bits), rows * maxK)
-  val bMemory = Mem(SInt(8 bits), maxK * cols)
+  val bMemory = Mem(SInt(weightWidth bits), maxK * cols)
+  val sparseBMemory = if (sparse2of4) Some(Mem(UInt(32 bits), (maxK / 4) * cols)) else None
+  val sparseResult = Vec(Vec(Reg(SInt(32 bits)) init 0, cols), rows)
 
+  val sparseKValid = if (sparse2of4) io.cfg.k(1 downto 0) === 0 else True
   val legalConfig = io.cfg.m > 0 && io.cfg.m <= rows &&
-    io.cfg.n > 0 && io.cfg.n <= cols && io.cfg.k > 0 && io.cfg.k <= maxK
+    io.cfg.n > 0 && io.cfg.n <= cols && io.cfg.k > 0 && io.cfg.k <= maxK &&
+    sparseKValid
   io.cfg.ready := state === State.load && aCount === 0 && bCount === 0 && legalConfig
   io.a.ready := state === State.load && activeK =/= 0 &&
     aCount < activeM * activeK && !io.cfg.valid
   io.b.ready := state === State.load && activeK =/= 0 &&
-    bCount < activeK * activeN && !io.cfg.valid
+    bCount < (if (sparse2of4) (activeK >> 2) * activeN else activeK * activeN) && !io.cfg.valid
   io.start.ready := state === State.load && aCount === activeM * activeK &&
-    bCount === activeK * activeN
+    bCount === (if (sparse2of4) (activeK >> 2) * activeN else activeK * activeN)
   io.c.valid := state === State.output
-  io.c.payload := array.io.result((outputCount / activeN).resized)((outputCount % activeN).resized)
-  array.io.clear := state === State.clear
+  io.c.payload := (if (sparse2of4)
+    sparseResult((outputCount / activeN).resized)((outputCount % activeN).resized)
+  else array.get.io.result((outputCount / activeN).resized)((outputCount % activeN).resized))
+  array.foreach(_.io.clear := state === State.clear)
 
   for (row <- 0 until rows) {
     val reached = if (row == 0) True else cycle >= row
     val valid = state === State.run && row < activeM && reached && cycle - row < activeK
-    array.io.aValid(row) := valid
-    array.io
-      .aLeft(row) := Mux(valid, aMemory.readAsync((row * maxK + cycle - row).resized), S(0, 8 bits))
+    array.foreach { denseArray =>
+      denseArray.io.aValid(row) := valid
+      denseArray.io
+        .aLeft(row) := Mux(valid, aMemory.readAsync((row * maxK + cycle - row).resized), S(0, 8 bits))
+    }
   }
   for (col <- 0 until cols) {
     val reached = if (col == 0) True else cycle >= col
     val valid = state === State.run && col < activeN && reached && cycle - col < activeK
-    array.io.bValid(col) := valid
-    array.io.bTop(col) := Mux(
-      valid,
-      bMemory.readAsync(((cycle - col) * cols + col).resized),
-      S(0, 8 bits)
-    )
+    array.foreach { denseArray =>
+      denseArray.io.bValid(col) := valid
+      denseArray.io.bTop(col) := Mux(
+        valid,
+        bMemory.readAsync(((cycle - col) * cols + col).resized),
+        S(0, weightWidth bits)
+      )
+    }
   }
 
   when(io.cfg.fire) {
@@ -74,7 +94,12 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
     aCount := aCount + 1
   }
   when(io.b.fire) {
-    bMemory.write(((bCount / activeN) * cols + bCount % activeN).resized, io.b.payload)
+    if (sparse2of4)
+      sparseBMemory.get.write(
+        ((bCount / activeN) * cols + bCount % activeN).resized,
+        io.bStorageData.asUInt
+      )
+    else bMemory.write(((bCount / activeN) * cols + bCount % activeN).resized, io.b.payload)
     bCount := bCount + 1
   }
 
@@ -82,9 +107,28 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
     state := State.clear
   } elsewhen (state === State.clear) {
     cycle := 0
+    if (sparse2of4)
+      for (row <- 0 until rows; col <- 0 until cols) sparseResult(row)(col) := 0
     state := State.run
   } elsewhen (state === State.run) {
-    when(cycle === activeK + activeM + activeN - 3) {
+    if (sparse2of4) {
+      val positions0 = Vec(Seq(0, 0, 0, 1, 1, 2, 0, 0).map(U(_, 2 bits)))
+      val positions1 = Vec(Seq(1, 2, 3, 2, 3, 3, 0, 0).map(U(_, 2 bits)))
+      for (row <- 0 until rows; col <- 0 until cols) {
+        val packed = sparseBMemory.get.readAsync((cycle * cols + col).resized)
+        val pattern = packed(23 downto 16)
+        val a0 = aMemory.readAsync((row * maxK + (cycle << 2) + positions0(pattern(2 downto 0))).resized)
+        val a1 = aMemory.readAsync((row * maxK + (cycle << 2) + positions1(pattern(2 downto 0))).resized)
+        val product0 = (a0 * packed(7 downto 0).asSInt).resize(32)
+        val product1 = (a1 * packed(15 downto 8).asSInt).resize(32)
+        when(row < activeM && col < activeN) {
+          sparseResult(row)(col) := (sparseResult(row)(col) + product0 + product1).resize(32)
+        }
+      }
+    }
+    val lastCycle = if (sparse2of4) (activeK >> 2) - 1
+                    else activeK + activeM + activeN - 3
+    when(cycle === lastCycle) {
       outputCount := 0
       state := State.output
     } otherwise {
@@ -102,7 +146,15 @@ private class MatMulEngineCore(rows: Int, cols: Int, maxK: Int) extends Componen
 }
 
 /** Flat-port wrapper used by the network scheduler ABI. */
-class MatMulEngine(rows: Int = 4, cols: Int = 4, maxK: Int = 32) extends Component {
+class MatMulEngine(
+    rows: Int = 4,
+    cols: Int = 4,
+    maxK: Int = 32,
+    weightWidth: Int = 8,
+    sparse2of4: Boolean = false
+)
+    extends Component {
+  require(weightWidth == 4 || weightWidth == 8, "weight width must be 4 or 8")
   val io = new Bundle {
     val cfgValid = in Bool ()
     val cfgReady = out Bool ()
@@ -114,7 +166,8 @@ class MatMulEngine(rows: Int = 4, cols: Int = 4, maxK: Int = 32) extends Compone
     val aData = in SInt (8 bits)
     val bValid = in Bool ()
     val bReady = out Bool ()
-    val bData = in SInt (8 bits)
+    val bData = in SInt (weightWidth bits)
+    val bStorageData = in SInt (32 bits)
     val startValid = in Bool ()
     val startReady = out Bool ()
     val cValid = out Bool ()
@@ -133,13 +186,14 @@ class MatMulEngine(rows: Int = 4, cols: Int = 4, maxK: Int = 32) extends Compone
   io.bValid.setName("b_valid")
   io.bReady.setName("b_ready")
   io.bData.setName("b_data")
+  io.bStorageData.setName("b_storage_data")
   io.startValid.setName("start_valid")
   io.startReady.setName("start_ready")
   io.cValid.setName("c_valid")
   io.cReady.setName("c_ready")
   io.cData.setName("c_data")
 
-  private val core = new MatMulEngineCore(rows, cols, maxK)
+  private val core = new MatMulEngineCore(rows, cols, maxK, weightWidth, sparse2of4)
   core.io.cfg.valid := io.cfgValid
   core.io.cfg.m := io.cfgM
   core.io.cfg.n := io.cfgN
@@ -150,6 +204,7 @@ class MatMulEngine(rows: Int = 4, cols: Int = 4, maxK: Int = 32) extends Compone
   io.aReady := core.io.a.ready
   core.io.b.valid := io.bValid
   core.io.b.payload := io.bData
+  core.io.bStorageData := io.bStorageData
   io.bReady := core.io.b.ready
   core.io.start.valid := io.startValid
   core.io.start.payload := False
@@ -165,10 +220,11 @@ object MatMulEngineGen {
     val rows = if (args.length > 1) args(1).toInt else 4
     val cols = if (args.length > 2) args(2).toInt else 4
     val maxK = if (args.length > 3) args(3).toInt else 32
+    val weightWidth = if (args.length > 4) args(4).toInt else 8
     SpinalConfig(
       targetDirectory = target,
       oneFilePerComponent = true,
       defaultConfigForClockDomains = ClockDomainConfig(resetKind = SYNC)
-    ).generateVerilog(new MatMulEngine(rows, cols, maxK))
+    ).generateVerilog(new MatMulEngine(rows, cols, maxK, weightWidth))
   }
 }

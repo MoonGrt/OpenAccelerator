@@ -1,7 +1,8 @@
 package operators
 
 import chisel3._
-import operators.tensor.{Concat, Elementwise, Flatten, LayoutConvert}
+import chisel3.util.Cat
+import operators.tensor.{Concat, Elementwise, Flatten, LayoutConvert, Split}
 
 /** Elementwise and tensor-layout family used by the component regression. */
 class TensorTestTop extends Module {
@@ -19,6 +20,9 @@ class TensorTestTop extends Module {
     val layoutInputValid = Input(Bool()); val layoutInputReady = Output(Bool())
     val layoutInputData = Input(SInt(8.W)); val layoutOutputValid = Output(Bool())
     val layoutOutputReady = Input(Bool()); val layoutOutputData = Output(SInt(8.W))
+    val splitInputValid = Input(Bool()); val splitInputReady = Output(Bool())
+    val splitInputData = Input(UInt(8.W)); val splitOutputValid = Output(UInt(2.W))
+    val splitOutputReady = Input(UInt(2.W)); val splitOutputData = Output(UInt(16.W))
   })
   val elementwise = Module(new Elementwise)
   elementwise.lhs := io.lhs; elementwise.rhs := io.rhs; elementwise.mode := io.mode
@@ -37,4 +41,12 @@ class TensorTestTop extends Module {
   layout.io.input_valid := io.layoutInputValid; io.layoutInputReady := layout.io.input_ready
   layout.io.input_data := io.layoutInputData; io.layoutOutputValid := layout.io.output_valid
   layout.io.output_ready := io.layoutOutputReady; io.layoutOutputData := layout.io.output_data
+  val split = Module(new Split())
+  split.io.inputValid := io.splitInputValid; io.splitInputReady := split.io.inputReady
+  split.io.inputData := io.splitInputData
+  for (port <- 0 until 2) {
+    split.io.outputReady(port) := io.splitOutputReady(port)
+  }
+  io.splitOutputValid := split.io.outputValid.asUInt
+  io.splitOutputData := Cat(split.io.outputData.reverse)
 }
