@@ -1,5 +1,7 @@
 BACKEND_NAME := chisel
 MILL_MODULE := chisel
+MILL_NETWORK_MODULE := chiselNetwork
+SBT_NETWORK_PROJECT := network
 RTL_EXTENSION := sv
 SYSTOLIC_GENERATOR := accel.TiledSystolicArrayElaborate
 NETWORK_GENERATOR := accel.OpenAccelNetworkElaborate

@@ -1,16 +1,45 @@
 package accel
 
 import java.nio.file.{Files, Paths}
+import compute.array.MatMulEngine
+import compute.primitive.PerChannelRequantize
+import memory.ParameterStore
+import memory.local.{
+  BroadcastAddressGenerator,
+  MatrixAddressGenerator,
+  ReductionAddressGenerator,
+  SpatialWindowAddressGenerator,
+  TensorArena,
+  TensorCoordinateDecoder,
+  TensorTransformAddressGenerator
+}
+import operators.activation.ActivationNode
+import operators.cnn.ConvNode
+import operators.cnn.LinearNode
+import operators.cnn.PoolNode
+import operators.matrix.MatMulNode
+import operators.normalization.NormalizationNode
+import operators.normalization.SoftmaxNode
+import operators.reduction.{ArgMax, ReductionNode}
+import operators.tensor.TensorNode
+import operators.transformer.{EmbeddingNode, GatherNode, RotaryNode}
 import spinal.core._
 
-/** Native SpinalHDL implementation of the IR-v4 network controller.
+/** Native SpinalHDL implementation of the IR-v6 network controller.
   *
   * The compiler resolves graph topology, tensor lifetimes, shapes, and parameter bindings before
   * elaboration. This module therefore executes a compact table of immutable descriptors. It owns
   * only run-time state: parameter loading, one input transaction, node execution, and result
   * streaming.
   */
-final class OpenAccelNetwork(ir: NetworkIr) extends Component {
+final class OpenAccelNetwork(
+    ir: NetworkIr,
+    arrayRows: Int,
+    arrayCols: Int,
+    arrayMaxK: Int,
+    activationBanks: Int,
+    parameterBanks: Int
+) extends Component {
   import NetworkOpcode._
   val io = new NetworkInterface
   noIoPrefix()
@@ -55,6 +84,13 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
   val nodeBiasTable = nodes(_.bias)
   val nodeGammaTable = nodes(_.gamma)
   val nodeBetaTable = nodes(_.beta)
+  val nodeCosineTable = nodes(_.cosine)
+  val nodeSineTable = nodes(_.sine)
+  val nodeVocabularySizeTable = nodes(_.vocabularySize)
+  val nodeEmbeddingDimTable = nodes(_.embeddingDim)
+  val nodeGatherAxisDimensionTable = nodes(_.gatherAxisDimension)
+  val nodeGatherInnerSizeTable = nodes(_.gatherInnerSize)
+  val nodeGatherIndexCountTable = nodes(_.gatherIndexCount)
   val nodeValueTable = nodes(_.value)
   val nodeMultiplierTable = nodes(_.multiplier)
   val nodeShiftTable = nodes(_.shift)
@@ -74,6 +110,10 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
   val nodeScaleHeightTable = nodes(_.scaleH)
   val nodeScaleWidthTable = nodes(_.scaleW)
   val nodeRequantShiftTable = nodes(_.requantShift)
+  val nodeRequantChannelMultiplierTable = nodes(_.requantChannelMultiplier)
+  val nodeRequantChannelShiftTable = nodes(_.requantChannelShift)
+  val nodeRequantChannelCountTable = nodes(_.requantChannelCount)
+  val nodeRequantChannelInnerTable = nodes(_.requantChannelInner)
   val nodeRequantMultiplierTable = nodes(_.requantMultiplier)
   val nodeRequantRightShiftTable = nodes(_.requantRightShift)
   val nodeRequantDivisorTable = nodes(_.requantDivisor)
@@ -81,26 +121,26 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
   val nodePermutationTable = Vector.tabulate(4)(i => nodes(_.permutation(i)))
   val nodeStartsTable = Vector.tabulate(4)(i => nodes(_.starts(i)))
   val nodeStepsTable = Vector.tabulate(4)(i => nodes(_.steps(i)))
-  val gelu = Vec(ir.gelu.map(v => S(v, 8 bits)))
   val softmaxLut = Vec(ir.softmax.map(v => U(v, 16 bits)))
-  val sigmoid = Vec(ir.sigmoid.map(v => S(v, 8 bits)))
-  val tanh = Vec(ir.tanh.map(v => S(v, 8 bits)))
-  val silu = Vec(ir.silu.map(v => S(v, 8 bits)))
 
-  // Activations share one compiler-allocated arena. Independent parameter counters allow IDs to
-  // be loaded in an interleaved order without changing their final addresses.
-  val arena = Mem(SInt(32 bits), ir.arenaWords)
-  val params = Mem(SInt(32 bits), ir.parameterElements)
-  val parameterCount = Vec(Reg(UInt(32 bits)) init 0, math.max(1, ir.parameters.size))
-  val parameterBaseTable = ints(if (ir.parameters.nonEmpty) ir.parameters.map(_.base) else Seq(0))
-  val parameterLimitTable =
-    ints(if (ir.parameters.nonEmpty) ir.parameters.map(_.count) else Seq(0))
-  val parameterWidthTable = ints(
-    if (ir.parameters.nonEmpty) ir.parameters.map(_.byteWidth) else Seq(1)
-  )
-  val parameterSignedTable = bools(
-    if (ir.parameters.nonEmpty) ir.parameters.map(_.signed) else Seq(true)
-  )
+  // Activations share one compiler-sized arena. Explicit ports keep memory ownership out of the
+  // scheduler and form the boundary for later banking or SRAM replacement.
+  private val arenaReadPorts = 12
+  private val arenaWritePorts = 8
+  val arena = new TensorArena(ir.arenaWords, arenaWritePorts, activationBanks)
+  private var nextArenaReadPort = 0
+  private var nextArenaWritePort = 0
+  private def arenaRead(address: UInt): SInt = {
+    require(nextArenaReadPort < arenaReadPorts, "TensorArena read-port budget exceeded")
+    nextArenaReadPort += 1
+    arena.read(address)
+  }
+  private def arenaWrite(address: UInt, data: SInt): Unit = {
+    require(nextArenaWritePort < arenaWritePorts, "TensorArena write-port budget exceeded")
+    nextArenaWritePort += 1
+    val ready = arena.write(address, data)
+    assert(ready, "generic network issued an unaccepted TensorArena write")
+  }
 
   // outputIndex selects an output element; innerIndex walks a reduction dimension, kernel window,
   // or normalized row. Only one complete input sample is active at a time.
@@ -116,8 +156,40 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
   val denominator = Reg(UInt(32 bits)) init 1
   val rowMax = Reg(SInt(32 bits)) init 0
   val exponentialSum = Reg(UInt(64 bits)) init 0
-  val highestScore = Reg(SInt(32 bits)) init (S(Int.MinValue, 32 bits))
-  val winningClass = Reg(UInt(16 bits)) init 0
+  val gatherIndexValue = Reg(SInt(32 bits)) init 0
+  val matrixBatch = Reg(UInt(32 bits)) init 0
+  val matrixRowBase = Reg(UInt(32 bits)) init 0
+  val matrixColumnBase = Reg(UInt(32 bits)) init 0
+  val matrixReductionBase = Reg(UInt(32 bits)) init 0
+  val matrixLoadCount = Reg(UInt(32 bits)) init 0
+  val matrixOutputCount = Reg(UInt(32 bits)) init 0
+
+  private val parameterReadPorts = 13
+  val parameterStore = new ParameterStore(
+    ir.parameters.map(_.count),
+    ir.parameters.map(_.byteWidth),
+    ir.parameters.map(_.signed),
+    parameterReadPorts,
+    parameterBanks,
+    ir.parameters.map(_.encoding)
+  )
+  parameterStore.setName("parameter_store")
+  parameterStore.io.acceptEnable := state === NetworkState.Input && inputIndex === 0
+  parameterStore.io.paramValid := io.paramValid
+  parameterStore.io.paramId := io.paramId
+  parameterStore.io.paramData := io.paramData
+  parameterStore.io.readAddress.foreach { address =>
+    address := 0
+    address.allowOverride
+  }
+  private var nextParameterReadPort = 0
+  private def parameterAt(address: UInt): SInt = {
+    require(nextParameterReadPort < parameterReadPorts, "ParameterStore read-port budget exceeded")
+    val port = nextParameterReadPort
+    nextParameterReadPort += 1
+    parameterStore.io.readAddress(port) := address.resized
+    parameterStore.io.readData(port)
+  }
 
   // Current-node descriptor lookup and generic rank-1-to-rank-4 coordinate conversion.
   val currentOpcode = nodeOpcodeTable(nodeIndex)
@@ -129,78 +201,36 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
   val secondaryBase = tensorOffsetTable(secondaryTensor).asUInt
   val outputBase = tensorOffsetTable(outputTensor).asUInt
   val outputElements = tensorElementTable(outputTensor).asUInt
-  def tensorDimension(t: UInt, a: UInt) = {
-    val result = UInt(32 bits)
-    result := tensorDim3Table(t).asUInt
-    switch(a) {
-      is(U(0))(result := tensorDim0Table(t).asUInt)
-      is(U(1))(result := tensorDim1Table(t).asUInt)
-      is(U(2))(result := tensorDim2Table(t).asUInt)
-    }
-    result
-  }
-  def decodeCoordinates(t: UInt, index: UInt) = {
-    val c = Vec(UInt(32 bits), 4)
-    c.foreach { x =>
-      x := 0
-      x.allowOverride
-    }
-    switch(tensorRankTable(t).asUInt) {
-      is(U(1))(c(0) := index)
-      is(U(2)) {
-        c(0) := index / tensorDim1Table(t).asUInt
-        c(1) := index % tensorDim1Table(t).asUInt
-      }
-      is(U(3)) {
-        c(0) := index / (tensorDim1Table(t).asUInt * tensorDim2Table(t).asUInt)
-        c(1) := (index / tensorDim2Table(t).asUInt) % tensorDim1Table(t).asUInt
-        c(2) := index % tensorDim2Table(t).asUInt
-      }
-      default {
-        c(0) := index / (tensorDim1Table(t).asUInt * tensorDim2Table(t).asUInt * tensorDim3Table(
-          t
-        ).asUInt)
-        c(1) := (index / (tensorDim2Table(t).asUInt * tensorDim3Table(t).asUInt)) % tensorDim1Table(
-          t
-        ).asUInt
-        c(2) := (index / tensorDim3Table(t).asUInt) % tensorDim2Table(t).asUInt
-        c(3) := index % tensorDim3Table(t).asUInt
-      }
-    }
-    c
-  }
-  def flattenCoordinates(t: UInt, c: Vec[UInt]) = {
-    val result = UInt(32 bits)
-    result := c(0)
-    switch(tensorRankTable(t).asUInt) {
-      is(U(2))(result := (c(0) * tensorDim1Table(t).asUInt + c(1)).resize(32))
-      is(U(3))(
-        result := ((c(0) * tensorDim1Table(t).asUInt + c(1)) * tensorDim2Table(t).asUInt + c(2))
-          .resize(32)
-      )
-      is(U(4)) {
-        result := (((c(0) * tensorDim1Table(t).asUInt + c(1)) * tensorDim2Table(t).asUInt + c(
-          2
-        )) * tensorDim3Table(t).asUInt + c(3))
-          .resize(32)
-      }
-    }
-    result
-  }
-  val outputCoordinates = decodeCoordinates(outputTensor, outputIndex)
-  val sourceCoordinates = Vec(UInt(32 bits), 4)
-  sourceCoordinates := outputCoordinates
+  val inputElements = tensorElementTable(primaryTensor).asUInt
+  val coordinateDecoder = new TensorCoordinateDecoder
+  coordinateDecoder.setDefinitionName("TensorCoordinateDecoder")
+  coordinateDecoder.io.rank := tensorRankTable(outputTensor).asUInt.resize(3)
+  coordinateDecoder.io.dimensions(0) := tensorDim0Table(outputTensor).asUInt
+  coordinateDecoder.io.dimensions(1) := tensorDim1Table(outputTensor).asUInt
+  coordinateDecoder.io.dimensions(2) := tensorDim2Table(outputTensor).asUInt
+  coordinateDecoder.io.dimensions(3) := tensorDim3Table(outputTensor).asUInt
+  coordinateDecoder.io.linearIndex := outputIndex
+  val outputCoordinates = coordinateDecoder.io.coordinates
 
   // Operators in one family share a scalar datapath and differ in address generation or the final
   // transform. The compiler has already established a legal topological execution order.
-  val linear = currentOpcode === Linear
-  val conv = currentOpcode === Conv || currentOpcode === Depthwise || currentOpcode === Pointwise
-  val matrix = currentOpcode === MatMul
+  val dispatcher = new NetworkDispatcher
+  dispatcher.setDefinitionName("NetworkDispatcher")
+  dispatcher.io.opcode := currentOpcode.asUInt
+  val linear = dispatcher.io.linear
+  val conv = dispatcher.io.convolution
+  val matrix = dispatcher.io.matrix
   val maxPool = currentOpcode === MaxPool
   val avgPool = currentOpcode === AvgPool
-  val reduction =
-    currentOpcode === Gap || currentOpcode === Mean || currentOpcode === ReduceSum || currentOpcode === ReduceMax
-  val layerNorm = currentOpcode === LayerNorm || currentOpcode === AffineLayerNorm
+  val reduction = dispatcher.io.reduction
+  val layerNorm = dispatcher.io.normalization
+  val rmsNorm = currentOpcode === RMSNorm
+  val rope = currentOpcode === RoPE
+  val embedding = currentOpcode === Embedding
+  val gather = currentOpcode === Gather
+  val broadcastElementwise = currentOpcode === Add || currentOpcode === Multiply ||
+    currentOpcode === Maximum || currentOpcode === Minimum
+  val zeroCopyView = dispatcher.io.zeroCopy
   val lastDim = UInt(32 bits)
   lastDim := tensorDim0Table(primaryTensor).asUInt
   switch(tensorRankTable(primaryTensor).asUInt) {
@@ -208,246 +238,482 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
     is(U(3))(lastDim := tensorDim2Table(primaryTensor).asUInt)
     is(U(4))(lastDim := tensorDim3Table(primaryTensor).asUInt)
   }
-  val groupIn = tensorDim0Table(primaryTensor).asUInt / nodeGroupsTable(nodeIndex).asUInt
-  val groupOut = tensorDim0Table(outputTensor).asUInt / nodeGroupsTable(nodeIndex).asUInt
-  val convolutionLimit =
-    groupIn * nodeKernelHeightTable(nodeIndex).asUInt * nodeKernelWidthTable(nodeIndex).asUInt
-  val outputChannel =
-    outputIndex / (tensorDim1Table(outputTensor).asUInt * tensorDim2Table(outputTensor).asUInt)
-  val outputRow =
-    (outputIndex / tensorDim2Table(outputTensor).asUInt) % tensorDim1Table(outputTensor).asUInt
-  val outputColumn = outputIndex % tensorDim2Table(outputTensor).asUInt
-  val localInputChannel =
-    innerIndex / (nodeKernelHeightTable(nodeIndex).asUInt * nodeKernelWidthTable(nodeIndex).asUInt)
-  val kernelRow =
-    (innerIndex / nodeKernelWidthTable(nodeIndex).asUInt) % nodeKernelHeightTable(nodeIndex).asUInt
-  val kernelColumn = innerIndex % nodeKernelWidthTable(nodeIndex).asUInt
-  val inputChannel = (outputChannel / groupOut) * groupIn + localInputChannel
-  val sourceRow =
-    (outputRow * nodeStrideHeightTable(nodeIndex).asUInt + kernelRow * nodeDilationHeightTable(
-      nodeIndex
-    ).asUInt).asSInt
-      .resize(64) - nodePaddingHeightTable(nodeIndex).resize(64)
-  val sourceCol =
-    (outputColumn * nodeStrideWidthTable(nodeIndex).asUInt + kernelColumn * nodeDilationWidthTable(
-      nodeIndex
-    ).asUInt).asSInt
-      .resize(64) - nodePaddingWidthTable(nodeIndex).resize(64)
-  val convolutionInputValid = sourceRow >= 0 && sourceRow < tensorDim1Table(
-    primaryTensor
-  ) && sourceCol >= 0 && sourceCol < tensorDim2Table(primaryTensor)
-  val convAddress =
-    primaryBase + inputChannel * tensorDim1Table(primaryTensor).asUInt * tensorDim2Table(
-      primaryTensor
-    ).asUInt + sourceRow.asUInt * tensorDim2Table(
-      primaryTensor
-    ).asUInt + sourceCol.asUInt
-  val matrixBatch = Mux(
-    tensorRankTable(outputTensor).asUInt === 3,
-    outputIndex / (tensorDim1Table(outputTensor).asUInt * tensorDim2Table(outputTensor).asUInt),
-    U(0)
+  val spatialAddress = new SpatialWindowAddressGenerator
+  spatialAddress.setDefinitionName("SpatialWindowAddressGenerator")
+  spatialAddress.io.convolution := conv
+  spatialAddress.io.inputChannels := tensorDim0Table(primaryTensor).asUInt
+  spatialAddress.io.inputRows := tensorDim1Table(primaryTensor).asUInt
+  spatialAddress.io.inputColumns := tensorDim2Table(primaryTensor).asUInt
+  spatialAddress.io.outputChannels := tensorDim0Table(outputTensor).asUInt
+  spatialAddress.io.outputRows := tensorDim1Table(outputTensor).asUInt
+  spatialAddress.io.outputColumns := tensorDim2Table(outputTensor).asUInt
+  spatialAddress.io.kernelRows := nodeKernelHeightTable(nodeIndex).asUInt
+  spatialAddress.io.kernelColumns := nodeKernelWidthTable(nodeIndex).asUInt
+  spatialAddress.io.strideRows := nodeStrideHeightTable(nodeIndex).asUInt
+  spatialAddress.io.strideColumns := nodeStrideWidthTable(nodeIndex).asUInt
+  spatialAddress.io.dilationRows := nodeDilationHeightTable(nodeIndex).asUInt
+  spatialAddress.io.dilationColumns := nodeDilationWidthTable(nodeIndex).asUInt
+  spatialAddress.io.paddingRows := nodePaddingHeightTable(nodeIndex).asUInt
+  spatialAddress.io.paddingColumns := nodePaddingWidthTable(nodeIndex).asUInt
+  spatialAddress.io.groups := nodeGroupsTable(nodeIndex).asUInt
+  spatialAddress.io.outputIndex := outputIndex
+  spatialAddress.io.innerIndex := innerIndex
+  val outputChannel = spatialAddress.io.outputChannel
+  val convolutionLimit = spatialAddress.io.reductionLength
+  val convolutionInputValid = spatialAddress.io.inBounds
+  val convAddress = primaryBase + spatialAddress.io.inputOffset
+  val matrixAddress = new MatrixAddressGenerator
+  matrixAddress.setDefinitionName("MatrixAddressGenerator")
+  matrixAddress.io.linear := linear
+  matrixAddress.io.input0Rank := tensorRankTable(primaryTensor).asUInt.resize(3)
+  matrixAddress.io.outputRank := tensorRankTable(outputTensor).asUInt.resize(3)
+  matrixAddress.io.transposeA := nodeTransposeATable(nodeIndex)
+  matrixAddress.io.transposeB := nodeTransposeBTable(nodeIndex)
+  matrixAddress.io.outputFeatures := nodeOutputFeaturesTable(nodeIndex).asUInt
+  val matrixDimensionTables = Seq(
+    tensorDim0Table,
+    tensorDim1Table,
+    tensorDim2Table,
+    tensorDim3Table
   )
-  val m = Mux(
+  for (i <- 0 until 4) {
+    matrixAddress.io.input0Dimensions(i) := matrixDimensionTables(i)(primaryTensor).asUInt
+    matrixAddress.io.input1Dimensions(i) := matrixDimensionTables(i)(secondaryTensor).asUInt
+    matrixAddress.io.outputDimensions(i) := matrixDimensionTables(i)(outputTensor).asUInt
+  }
+  val matrixReductionLength = matrixAddress.io.reductionLength
+  val matrixBatches = Mux(
     tensorRankTable(outputTensor).asUInt === 3,
-    (outputIndex / tensorDim2Table(outputTensor).asUInt) % tensorDim1Table(outputTensor).asUInt,
-    outputIndex / tensorDim1Table(outputTensor).asUInt
+    tensorDim0Table(outputTensor).asUInt,
+    U(1, 32 bits)
   )
-  val n = Mux(
-    tensorRankTable(outputTensor).asUInt === 3,
-    outputIndex % tensorDim2Table(outputTensor).asUInt,
-    outputIndex % tensorDim1Table(outputTensor).asUInt
-  )
-  val k = Mux(
-    tensorRankTable(outputTensor).asUInt === 3,
+  val matrixTotalRows = Mux(
+    linear,
+    inputElements / matrixReductionLength,
     Mux(
-      nodeTransposeATable(nodeIndex),
-      tensorDim1Table(primaryTensor).asUInt,
-      tensorDim2Table(primaryTensor).asUInt
-    ),
+      tensorRankTable(outputTensor).asUInt === 3,
+      tensorDim1Table(outputTensor).asUInt,
+      tensorDim0Table(outputTensor).asUInt
+    )
+  ).resize(32)
+  val matrixTotalColumns = Mux(
+    linear,
+    nodeOutputFeaturesTable(nodeIndex).asUInt,
     Mux(
-      nodeTransposeATable(nodeIndex),
-      tensorDim0Table(primaryTensor).asUInt,
-      tensorDim1Table(primaryTensor).asUInt
+      tensorRankTable(outputTensor).asUInt === 3,
+      tensorDim2Table(outputTensor).asUInt,
+      tensorDim1Table(outputTensor).asUInt
     )
-  )
-  val matrixA = Mux(
-    tensorRankTable(outputTensor).asUInt === 3,
-    primaryBase + matrixBatch * tensorDim1Table(primaryTensor).asUInt * tensorDim2Table(
-      primaryTensor
-    ).asUInt + Mux(
-      nodeTransposeATable(nodeIndex),
-      innerIndex * tensorDim2Table(primaryTensor).asUInt + m,
-      m * tensorDim2Table(primaryTensor).asUInt + innerIndex
-    ),
-    primaryBase + Mux(
-      nodeTransposeATable(nodeIndex),
-      innerIndex * tensorDim1Table(primaryTensor).asUInt + m,
-      m * tensorDim1Table(primaryTensor).asUInt + innerIndex
+  ).resize(32)
+  val matrixActiveRows = Mux(
+    matrixTotalRows - matrixRowBase < arrayRows,
+    matrixTotalRows - matrixRowBase,
+    U(arrayRows, 32 bits)
+  ).resize(32)
+  val matrixActiveColumns = Mux(
+    matrixTotalColumns - matrixColumnBase < arrayCols,
+    matrixTotalColumns - matrixColumnBase,
+    U(arrayCols, 32 bits)
+  ).resize(32)
+  val matrixReductionBlock =
+    if (ir.matrixSparse2of4) (arrayMaxK / 4) * 4 else arrayMaxK
+  require(!ir.matrixSparse2of4 || matrixReductionBlock >= 4)
+  val matrixActiveReduction = Mux(
+    matrixReductionLength - matrixReductionBase < matrixReductionBlock,
+    matrixReductionLength - matrixReductionBase,
+    U(matrixReductionBlock, 32 bits)
+  ).resize(32)
+  val matrixOutputColumn =
+    (matrixColumnBase + matrixOutputCount % matrixActiveColumns).resize(32)
+  val matrixOutputIndex =
+    ((matrixBatch * matrixTotalRows + matrixRowBase + matrixOutputCount / matrixActiveColumns) *
+      matrixTotalColumns + matrixOutputColumn).resize(32)
+  val matrixALogicalOutput = Mux(
+    linear,
+    (matrixRowBase + matrixLoadCount / matrixActiveReduction) * matrixTotalColumns,
+    Mux(
+      tensorRankTable(outputTensor).asUInt === 3,
+      (matrixBatch * matrixTotalRows + matrixRowBase + matrixLoadCount / matrixActiveReduction) *
+        matrixTotalColumns,
+      (matrixRowBase + matrixLoadCount / matrixActiveReduction) * matrixTotalColumns
     )
-  )
-  val matrixB = Mux(
-    tensorRankTable(outputTensor).asUInt === 3,
-    secondaryBase + matrixBatch * tensorDim1Table(secondaryTensor).asUInt * tensorDim2Table(
-      secondaryTensor
-    ).asUInt + Mux(
-      nodeTransposeBTable(nodeIndex),
-      n * tensorDim2Table(secondaryTensor).asUInt + innerIndex,
-      innerIndex * tensorDim2Table(secondaryTensor).asUInt + n
-    ),
-    secondaryBase + Mux(
-      nodeTransposeBTable(nodeIndex),
-      n * tensorDim1Table(secondaryTensor).asUInt + innerIndex,
-      innerIndex * tensorDim1Table(secondaryTensor).asUInt + n
+  ).resize(32)
+  val matrixBLogicalOutput = Mux(
+    linear,
+    matrixColumnBase + matrixLoadCount % matrixActiveColumns,
+    Mux(
+      tensorRankTable(outputTensor).asUInt === 3,
+      matrixBatch * matrixTotalRows * matrixTotalColumns + matrixColumnBase +
+        matrixLoadCount % matrixActiveColumns,
+      matrixColumnBase + matrixLoadCount % matrixActiveColumns
     )
+  ).resize(32)
+  val matrixALogicalInner =
+    (matrixReductionBase + matrixLoadCount % matrixActiveReduction).resize(32)
+  val matrixBLogicalInner = (matrixReductionBase +
+    (if (ir.matrixSparse2of4) (matrixLoadCount / matrixActiveColumns) << 2
+     else matrixLoadCount / matrixActiveColumns)).resize(32)
+  matrixAddress.io.outputIndex := Mux(
+    state === NetworkState.MatrixLoadB,
+    matrixBLogicalOutput,
+    matrixALogicalOutput
   )
-  val linearA =
-    primaryBase + (outputIndex / nodeOutputFeaturesTable(nodeIndex).asUInt) * lastDim + innerIndex
-  val linearW = nodeWeightTable(nodeIndex).asUInt + (outputIndex % nodeOutputFeaturesTable(
-    nodeIndex
-  ).asUInt) * lastDim + innerIndex
-  val linearB =
-    nodeBiasTable(nodeIndex).asUInt + outputIndex % nodeOutputFeaturesTable(nodeIndex).asUInt
-  val convW = nodeWeightTable(nodeIndex).asUInt + outputChannel * convolutionLimit + innerIndex
+  matrixAddress.io.innerIndex := Mux(
+    state === NetworkState.MatrixLoadB,
+    matrixBLogicalInner,
+    matrixALogicalInner
+  )
+  val matrixA = primaryBase + matrixAddress.io.input0Offset
+  val matrixB = secondaryBase + matrixAddress.io.input1Offset
+  val linearW = nodeWeightTable(nodeIndex).asUInt + matrixAddress.io.weightOffset
+  val linearB = nodeBiasTable(nodeIndex).asUInt + Mux(
+    state === NetworkState.MatrixOutput,
+    matrixOutputColumn,
+    matrixAddress.io.biasOffset
+  )
+  val convW = nodeWeightTable(nodeIndex).asUInt + spatialAddress.io.weightOffset
   val convB = nodeBiasTable(nodeIndex).asUInt + outputChannel
-  val macLimit = Mux(linear, lastDim, Mux(conv, convolutionLimit, k))
-  val macAAddress = Mux(linear, linearA, Mux(conv, convAddress, matrixA))
+  val macLimit = Mux(linear || matrix, matrixReductionLength, convolutionLimit)
+  val macAAddress = Mux(
+    state === NetworkState.MatrixOutput,
+    outputBase + matrixOutputIndex,
+    Mux(linear || matrix, matrixA, convAddress)
+  )
   val macBAddress = Mux(linear, linearW, Mux(conv, convW, matrixB))
   val macA =
-    Mux(!conv || convolutionInputValid, arena.readAsync(macAAddress.resized), S(0, 32 bits))
+    Mux(!conv || convolutionInputValid, arenaRead(macAAddress), S(0, 32 bits))
   val macB =
-    Mux(matrix, arena.readAsync(macBAddress.resized), params.readAsync(macBAddress.resized))
-  val macBias = Mux(matrix, S(0, 32 bits), params.readAsync(Mux(linear, linearB, convB).resized))
-  val macNext = Mux(innerIndex === 0, macBias.resize(64), accumulator) + (macA * macB).resize(64)
-  val poolLimit = nodeKernelHeightTable(nodeIndex).asUInt * nodeKernelWidthTable(nodeIndex).asUInt
-  val poolKernelRow = innerIndex / nodeKernelWidthTable(nodeIndex).asUInt
-  val poolKernelColumn = innerIndex % nodeKernelWidthTable(nodeIndex).asUInt
-  val poolInputRow =
-    (outputRow * nodeStrideHeightTable(nodeIndex).asUInt + poolKernelRow).asSInt
-      .resize(64) - nodePaddingHeightTable(
-      nodeIndex
-    ).resize(64)
-  val poolInputColumn =
-    (outputColumn * nodeStrideWidthTable(nodeIndex).asUInt + poolKernelColumn).asSInt
-      .resize(64) - nodePaddingWidthTable(nodeIndex).resize(64)
-  val poolValid =
-    poolInputRow >= 0 && poolInputRow < tensorDim1Table(
-      primaryTensor
-    ) && poolInputColumn >= 0 && poolInputColumn < tensorDim2Table(primaryTensor)
-  val poolAddress =
-    primaryBase + outputChannel * tensorDim1Table(primaryTensor).asUInt * tensorDim2Table(
-      primaryTensor
-    ).asUInt + poolInputRow.asUInt * tensorDim2Table(primaryTensor).asUInt + poolInputColumn.asUInt
-  val axis = nodeAxisTable(nodeIndex).asUInt.resize(2)
-  val reduceLimit =
-    Mux(
-      currentOpcode === Gap,
-      tensorDim1Table(primaryTensor).asUInt * tensorDim2Table(primaryTensor).asUInt,
-      tensorDimension(primaryTensor, axis)
-    )
-  for (i <- 0 until 4) if (i < 3) {
-    when(U(i) < axis)(sourceCoordinates(i) := outputCoordinates(i))
-      .elsewhen(U(i) === axis)(sourceCoordinates(i) := innerIndex)
-      .otherwise(
-        if (i > 0) sourceCoordinates(i) := outputCoordinates(i - 1) else sourceCoordinates(i) := 0
-      )
-  } else {
-    when(axis === 3)(sourceCoordinates(i) := innerIndex)
-      .otherwise(sourceCoordinates(i) := outputCoordinates(i - 1))
-  }
-  val reduceAddress =
-    Mux(
-      currentOpcode === Gap,
-      primaryBase + outputIndex * reduceLimit + innerIndex,
-      primaryBase + flattenCoordinates(primaryTensor, sourceCoordinates)
-    )
-  val copyCoord = Vec(UInt(32 bits), 4)
-  copyCoord := outputCoordinates
-  when(currentOpcode === Permute) {
-    copyCoord.foreach(_ := 0)
-    for (i <- 0 until 4) when(U(i) < tensorRankTable(outputTensor).asUInt) {
-      switch(nodePermutationTable(i)(nodeIndex).asUInt) {
-        is(U(0))(copyCoord(0) := outputCoordinates(i))
-        is(U(1))(copyCoord(1) := outputCoordinates(i))
-        is(U(2))(copyCoord(2) := outputCoordinates(i))
-        default(copyCoord(3) := outputCoordinates(i))
-      }
-    }
-  }.elsewhen(currentOpcode === Slice) {
-    for (i <- 0 until 4)
-      copyCoord(i) := (nodeStartsTable(i)(nodeIndex).asUInt + outputCoordinates(i) * nodeStepsTable(
-        i
-      )(
-        nodeIndex
-      ).asUInt).resize(32)
-  }.elsewhen(currentOpcode === Resize) {
-    copyCoord(1) := outputCoordinates(1) / nodeScaleHeightTable(nodeIndex).asUInt
-    copyCoord(2) := outputCoordinates(2) / nodeScaleWidthTable(nodeIndex).asUInt
-  }
-  val padRow = outputCoordinates(1).asSInt.resize(64) - nodePaddingTable(0)(nodeIndex).resize(64)
-  val padCol = outputCoordinates(2).asSInt.resize(64) - nodePaddingTable(2)(nodeIndex).resize(64)
-  val padValid =
-    padRow >= 0 && padRow < tensorDim1Table(
-      primaryTensor
-    ) && padCol >= 0 && padCol < tensorDim2Table(primaryTensor)
-  val padAddress =
-    primaryBase + outputCoordinates(0) * tensorDim1Table(primaryTensor).asUInt * tensorDim2Table(
-      primaryTensor
-    ).asUInt + padRow.asUInt * tensorDim2Table(
-      primaryTensor
-    ).asUInt + padCol.asUInt
-  val concatFirst = outputCoordinates(axis) < tensorDimension(primaryTensor, axis)
-  val concatCoord = Vec(UInt(32 bits), 4)
-  concatCoord := outputCoordinates
-  concatCoord(axis) := Mux(
-    concatFirst,
-    outputCoordinates(axis),
-    outputCoordinates(axis) - tensorDimension(primaryTensor, axis)
+    Mux(matrix, arenaRead(macBAddress), parameterAt(macBAddress))
+  val macBias = Mux(matrix, S(0, 32 bits), parameterAt(Mux(linear, linearB, convB)))
+  val matrixEngine = new MatMulEngine(
+    arrayRows,
+    arrayCols,
+    arrayMaxK,
+    ir.matrixWeightWidth,
+    ir.matrixSparse2of4
   )
+  matrixEngine.setName("u_matrix_engine")
+  matrixEngine.io.cfgValid := state === NetworkState.MatrixConfig
+  matrixEngine.io.cfgM := matrixActiveRows.resize(4)
+  matrixEngine.io.cfgN := matrixActiveColumns.resize(4)
+  matrixEngine.io.cfgK := matrixActiveReduction.resize(7)
+  matrixEngine.io.aValid := state === NetworkState.MatrixLoadA
+  matrixEngine.io.aData := macA.resize(8)
+  matrixEngine.io.bValid := state === NetworkState.MatrixLoadB
+  matrixEngine.io.bData := macB.resize(ir.matrixWeightWidth)
+  matrixEngine.io.bStorageData := parameterStore.io.readStorageData(0)
+  matrixEngine.io.startValid := state === NetworkState.MatrixStart
+  matrixEngine.io.cReady := state === NetworkState.MatrixOutput
+  val matrixAccumulated = matrixEngine.io.cData.resize(64) + Mux(
+    matrixReductionBase === 0,
+    Mux(linear, macBias.resize(64), S(0, 64 bits)),
+    macA.resize(64)
+  )
+  val poolLimit = spatialAddress.io.reductionLength
+  val poolValid = spatialAddress.io.inBounds
+  val poolAddress = primaryBase + spatialAddress.io.inputOffset
+  val axis = nodeAxisTable(nodeIndex).asUInt.resize(2)
+  val reductionAddress = new ReductionAddressGenerator
+  reductionAddress.setDefinitionName("ReductionAddressGenerator")
+  reductionAddress.io.globalAverage := currentOpcode === Gap
+  reductionAddress.io.inputRank := tensorRankTable(primaryTensor).asUInt.resize(3)
+  reductionAddress.io.inputDimensions(0) := tensorDim0Table(primaryTensor).asUInt
+  reductionAddress.io.inputDimensions(1) := tensorDim1Table(primaryTensor).asUInt
+  reductionAddress.io.inputDimensions(2) := tensorDim2Table(primaryTensor).asUInt
+  reductionAddress.io.inputDimensions(3) := tensorDim3Table(primaryTensor).asUInt
+  reductionAddress.io.axis := axis
+  reductionAddress.io.outputCoordinates := outputCoordinates
+  reductionAddress.io.outputIndex := outputIndex
+  reductionAddress.io.innerIndex := innerIndex
+  val reduceLimit = reductionAddress.io.reductionLength
+  val reduceAddress = primaryBase + reductionAddress.io.inputOffset
+  val transformAddress = new TensorTransformAddressGenerator
+  transformAddress.setDefinitionName("TensorTransformAddressGenerator")
+  transformAddress.io.opcode := currentOpcode.asUInt
+  transformAddress.io.input0Rank := tensorRankTable(primaryTensor).asUInt.resize(3)
+  transformAddress.io.input1Rank := tensorRankTable(secondaryTensor).asUInt.resize(3)
+  transformAddress.io.outputRank := tensorRankTable(outputTensor).asUInt.resize(3)
+  transformAddress.io.outputCoordinates := outputCoordinates
+  transformAddress.io.outputIndex := outputIndex
+  transformAddress.io.axis := axis
+  val dimensionTables = Seq(
+    tensorDim0Table,
+    tensorDim1Table,
+    tensorDim2Table,
+    tensorDim3Table
+  )
+  for (i <- 0 until 4) {
+    transformAddress.io.input0Dimensions(i) := dimensionTables(i)(primaryTensor).asUInt
+    transformAddress.io.input1Dimensions(i) := dimensionTables(i)(secondaryTensor).asUInt
+    transformAddress.io.permutation(i) := nodePermutationTable(i)(nodeIndex).asUInt.resize(2)
+    transformAddress.io.starts(i) := nodeStartsTable(i)(nodeIndex).asUInt
+    transformAddress.io.steps(i) := nodeStepsTable(i)(nodeIndex).asUInt
+  }
+  transformAddress.io.paddingTop := nodePaddingTable(0)(nodeIndex).asUInt
+  transformAddress.io.paddingLeft := nodePaddingTable(2)(nodeIndex).asUInt
+  transformAddress.io.scaleRows := nodeScaleHeightTable(nodeIndex).asUInt
+  transformAddress.io.scaleColumns := nodeScaleWidthTable(nodeIndex).asUInt
+  val broadcastAddress = new BroadcastAddressGenerator
+  broadcastAddress.setDefinitionName("BroadcastAddressGenerator")
+  broadcastAddress.io.input0Rank := tensorRankTable(primaryTensor).asUInt.resize(3)
+  broadcastAddress.io.input1Rank := tensorRankTable(secondaryTensor).asUInt.resize(3)
+  broadcastAddress.io.outputRank := tensorRankTable(outputTensor).asUInt.resize(3)
+  broadcastAddress.io.outputCoordinates := outputCoordinates
+  for (i <- 0 until 4) {
+    broadcastAddress.io.input0Dimensions(i) := dimensionTables(i)(primaryTensor).asUInt
+    broadcastAddress.io.input1Dimensions(i) := dimensionTables(i)(secondaryTensor).asUInt
+  }
+  val embeddingDim = nodeEmbeddingDimTable(nodeIndex).asUInt
+  val safeEmbeddingDim = Mux(embeddingDim === 0, U(1), embeddingDim)
+  val embeddingTokenOffset = outputIndex / safeEmbeddingDim
+  val gatherNode = new GatherNode
+  gatherNode.setName("u_gather")
+  gatherNode.io.outputIndex := outputIndex
+  gatherNode.io.indexCount := nodeGatherIndexCountTable(nodeIndex).asUInt.resized
+  gatherNode.io.axisDimension := nodeGatherAxisDimensionTable(nodeIndex).asUInt.resized
+  gatherNode.io.innerSize := nodeGatherInnerSizeTable(nodeIndex).asUInt.resized
+  val regularCopyAddress = Mux(
+    transformAddress.io.useSecondary,
+    secondaryBase,
+    primaryBase
+  ) + transformAddress.io.sourceOffset
   val copyAddress = Mux(
-    currentOpcode === Permute || currentOpcode === Slice || currentOpcode === Resize,
-    primaryBase + flattenCoordinates(primaryTensor, copyCoord),
-    Mux(
-      currentOpcode === Pad2D,
-      padAddress,
-      Mux(
-        currentOpcode === Concat,
-        Mux(
-          concatFirst,
-          primaryBase + flattenCoordinates(primaryTensor, concatCoord),
-          secondaryBase + flattenCoordinates(secondaryTensor, concatCoord)
-        ),
-        primaryBase + outputIndex
-      )
-    )
+    embedding,
+    primaryBase + embeddingTokenOffset,
+    Mux(gather, primaryBase + gatherNode.io.sourceOffset, regularCopyAddress)
   )
   val copyA =
     Mux(
-      currentOpcode === Pad2D && !padValid,
+      currentOpcode === Pad2D && !transformAddress.io.sourceInBounds,
       nodeConstantTable(nodeIndex),
-      arena.readAsync(copyAddress.resized)
+      arenaRead(
+        Mux(
+          broadcastElementwise,
+          primaryBase + broadcastAddress.io.input0Offset,
+          copyAddress
+        )
+      )
     )
-  val copyB = arena.readAsync((secondaryBase + outputIndex).resized)
+  val ropePartnerIndex = outputIndex ^ U(1, 32 bits)
+  val copyB = arenaRead(
+    Mux(
+      rope,
+      primaryBase + ropePartnerIndex,
+      Mux(
+        gather,
+        secondaryBase + gatherNode.io.indexOffset,
+        Mux(
+          broadcastElementwise,
+          secondaryBase + broadcastAddress.io.input1Offset,
+          secondaryBase + outputIndex
+        )
+      )
+    )
+  )
+  gatherNode.io.indexValue := gatherIndexValue
+  gatherNode.io.sourceValue := copyA
+  val gatherResult = gatherNode.io.result
   val batchNormChannel =
     outputIndex / (tensorDim1Table(outputTensor).asUInt * tensorDim2Table(outputTensor).asUInt)
 
+  // The generic DAG path owns one runtime-selected arithmetic node per operator family. CNN
+  // structural/shared mappings are implemented by CnnMappedNetwork and never enter this module.
+  val activationNode = new ActivationNode(ir.gelu, ir.sigmoid, ir.tanh, ir.silu)
+  activationNode.setName("u_activation")
+  activationNode.io.opcode := currentOpcode.asUInt.resized
+  activationNode.io.value := copyA
+  activationNode.io.parameter := nodeParameterTable(nodeIndex)
+  val activationResult = activationNode.io.result
+
+  val poolSample = Mux(
+    poolValid,
+    arenaRead(poolAddress),
+    Mux(avgPool, S(0, 32 bits), S(-128, 32 bits))
+  )
+  val poolNode = new PoolNode
+  poolNode.setName("u_pool")
+  poolNode.io.opcode := currentOpcode.asUInt.resized
+  poolNode.io.sample := poolSample
+  poolNode.io.accumulator := accumulator
+  poolNode.io.first := innerIndex === 0
+  poolNode.io.divisor := poolLimit.asSInt.resize(64)
+  val poolNext = poolNode.io.next
+  val poolResult = poolNode.io.result
+
+  val reductionSample = arenaRead(reduceAddress)
+  val reductionNode = new ReductionNode
+  reductionNode.setName("u_reduction")
+  reductionNode.io.opcode := currentOpcode.asUInt.resized
+  reductionNode.io.sample := reductionSample
+  reductionNode.io.accumulator := accumulator
+  reductionNode.io.first := innerIndex === 0
+  reductionNode.io.divisor := reduceLimit.asSInt.resize(64)
+  val reductionNext = reductionNode.io.next
+  val reductionResult = reductionNode.io.result
+
+  val linearNode = new LinearNode(ir.matrixWeightWidth)
+  linearNode.setName("u_linear")
+  linearNode.io.activation := macA
+  linearNode.io.weight := macB
+  linearNode.io.bias := macBias
+  linearNode.io.accumulator := accumulator
+  linearNode.io.first := innerIndex === 0
+  val linearNext = linearNode.io.next
+
+  val convolutionNode = new ConvNode
+  convolutionNode.setName("u_convolution")
+  convolutionNode.io.sample := macA
+  convolutionNode.io.weight := macB
+  convolutionNode.io.bias := macBias
+  convolutionNode.io.accumulator := accumulator
+  convolutionNode.io.first := innerIndex === 0
+  convolutionNode.io.sampleValid := convolutionInputValid
+  val matMulNode = new MatMulNode
+  matMulNode.setName("u_matmul")
+  matMulNode.io.operandA := macA
+  matMulNode.io.operandB := macB
+  matMulNode.io.accumulator := accumulator
+  matMulNode.io.first := innerIndex === 0
+  val macNext = Mux(linear, linearNext, Mux(conv, convolutionNode.io.next, matMulNode.io.next))
+
+  val tensorNode = new TensorNode
+  tensorNode.setName("u_tensor")
+  val tensorShiftBase = nodeRequantShiftTable(nodeIndex)
+  tensorNode.io.opcode := currentOpcode.asUInt.resized
+  tensorNode.io.input0 := copyA
+  tensorNode.io.input1 := copyB
+  tensorNode.io.multiplier := nodeRequantMultiplierTable(nodeIndex)
+  tensorNode.io.rightShift := nodeRequantRightShiftTable(nodeIndex).asUInt.resized
+  tensorNode.io.divisor := nodeRequantDivisorTable(nodeIndex)
+  tensorNode.io.hasShift := tensorShiftBase >= 0
+  tensorNode.io.shift := parameterAt(Mux(tensorShiftBase >= 0, tensorShiftBase.asUInt, U(0)))(5 downto 0).asUInt
+  val tensorResult = tensorNode.io.result
+
+  val normalizationRowBase = (outputIndex / lastDim) * lastDim
+  val normalizationSample = Mux(
+    state === NetworkState.LayerNormSum || state === NetworkState.LayerNormVariance,
+    arenaRead(primaryBase + normalizationRowBase + innerIndex),
+    Mux(state === NetworkState.LayerNormOutput, arenaRead(primaryBase + outputIndex), copyA)
+  )
+  val normalizationNode = new NormalizationNode
+  normalizationNode.setName("u_normalization")
+  val gammaBase = nodeGammaTable(nodeIndex)
+  val betaBase = nodeBetaTable(nodeIndex)
+  val cosineBase = nodeCosineTable(nodeIndex)
+  val sineBase = nodeSineTable(nodeIndex)
+  val multiplierBase = nodeMultiplierTable(nodeIndex)
+  val normalizationBiasBase = nodeBiasTable(nodeIndex)
+  val normalizationShiftBase = nodeShiftTable(nodeIndex)
+  normalizationNode.io.opcode := currentOpcode.asUInt.resized
+  normalizationNode.io.sample := normalizationSample
+  normalizationNode.io.accumulator := Mux(state === NetworkState.LayerNormSum, rowSum, variance)
+  normalizationNode.io.mean := rowMean
+  normalizationNode.io.denominator := denominator
+  normalizationNode.io.multiplier := parameterAt(Mux(multiplierBase >= 0, multiplierBase.asUInt + batchNormChannel, U(0)))
+  normalizationNode.io.bias := parameterAt(Mux(normalizationBiasBase >= 0, normalizationBiasBase.asUInt + batchNormChannel, U(0)))
+  normalizationNode.io.shift := parameterAt(Mux(normalizationShiftBase >= 0, normalizationShiftBase.asUInt + batchNormChannel, U(0)))(5 downto 0).asUInt
+  val coefficientIndex = (outputIndex % lastDim) >> 1
+  val gammaOrCosineBase = Mux(rope, cosineBase, gammaBase)
+  val betaOrSineBase = Mux(rope, sineBase, betaBase)
+  val gammaOrCosine = parameterAt(
+    Mux(
+      gammaOrCosineBase >= 0,
+      gammaOrCosineBase.asUInt + Mux(rope, coefficientIndex, outputIndex % lastDim),
+      U(0)
+    )
+  )
+  val betaOrSine = parameterAt(
+    Mux(
+      betaOrSineBase >= 0,
+      betaOrSineBase.asUInt + Mux(rope, coefficientIndex, outputIndex % lastDim),
+      U(0)
+    )
+  )
+  normalizationNode.io.gamma := gammaOrCosine
+  normalizationNode.io.beta := betaOrSine
+  val normalizationSumNext = normalizationNode.io.sumNext
+  val normalizationVarianceNext = normalizationNode.io.varianceNext
+  val normalizationResult = normalizationNode.io.result
+
+  val rotaryNode = new RotaryNode()
+  rotaryNode.setName("u_rope")
+  rotaryNode.io.inputEven := Mux(outputIndex(0), copyB, copyA).resize(8)
+  rotaryNode.io.inputOdd := Mux(outputIndex(0), copyA, copyB).resize(8)
+  rotaryNode.io.inputCos := gammaOrCosine.resize(16)
+  rotaryNode.io.inputSin := betaOrSine.resize(16)
+  val rotaryResult = Mux(outputIndex(0), rotaryNode.io.outputOdd, rotaryNode.io.outputEven).resize(64)
+
+  val embeddingWeightAddress = nodeWeightTable(nodeIndex).asUInt +
+    copyA(7 downto 0).asUInt * embeddingDim + outputIndex % safeEmbeddingDim
+  val embeddingNode = new EmbeddingNode
+  embeddingNode.setName("u_embedding")
+  embeddingNode.io.tokenId := copyA(7 downto 0).asUInt
+  embeddingNode.io.vocabularySize := nodeVocabularySizeTable(nodeIndex).asUInt.resize(16)
+  embeddingNode.io.tableValue := parameterAt(embeddingWeightAddress).resize(32)
+  val embeddingResult = embeddingNode.io.result
+
+  val softmaxRowBase = (outputIndex / lastDim) * lastDim
+  val softmaxSample = Mux(
+    state === NetworkState.SoftmaxOutput,
+    arenaRead(primaryBase + outputIndex),
+    arenaRead(primaryBase + softmaxRowBase + innerIndex)
+  )
+  val softmaxDifference =
+    Mux(rowMax - softmaxSample > 255, U(255), (rowMax - softmaxSample).asUInt).resize(8)
+  val softmaxMaskIndex = Mux(
+    state === NetworkState.SoftmaxOutput,
+    outputIndex,
+    softmaxRowBase + innerIndex
+  )
+  val softmaxEnabled =
+    Mux(currentOpcode === MaskedSoftmax, arenaRead(secondaryBase + softmaxMaskIndex) =/= 0, True)
+  val softmaxNode = new SoftmaxNode
+  softmaxNode.setName("u_softmax")
+  softmaxNode.io.sample := softmaxSample
+  softmaxNode.io.rowMaximum := rowMax
+  softmaxNode.io.first := innerIndex === 0
+  softmaxNode.io.enabled := softmaxEnabled
+  softmaxNode.io.exponential := softmaxLut(softmaxDifference)
+  softmaxNode.io.exponentialSum := exponentialSum
+  val softmaxMaximumNext = softmaxNode.io.maximumNext
+  val softmaxSumNext = softmaxNode.io.sumNext
+  val softmaxProbability = softmaxNode.io.probability
+
+  val executionCounter = new ExecutionCounter
+  executionCounter.setDefinitionName("ExecutionCounter")
+  executionCounter.io.outputIndex := outputIndex
+  executionCounter.io.innerIndex := innerIndex
+  executionCounter.io.outputLimit := Mux(
+    state === NetworkState.Score,
+    U(ir.scoreCount, 32 bits),
+    outputElements
+  )
+  executionCounter.io.innerLimit := Mux(
+    state === NetworkState.Mac,
+    macLimit,
+    Mux(
+      state === NetworkState.Pool,
+      poolLimit,
+      Mux(state === NetworkState.Reduce, reduceLimit, lastDim)
+    )
+  )
+  executionCounter.io.rowLength := lastDim
+
   // Parameter traffic has priority over image traffic, avoiding ambiguous same-cycle transfers.
   // Score and class state advance only when their consumers assert ready.
-  val parametersFull =
-    if (ir.parameters.isEmpty) True
-    else
-      ir.parameters.indices.map(i => parameterCount(i) === ir.parameters(i).count).reduce(_ && _)
-  val validParameterId = if (ir.parameters.isEmpty) False else io.paramId < ir.parameters.size
-  val selectedParameter =
-    if (ir.parameters.size <= 1) U(0) else io.paramId(log2Up(ir.parameters.size) - 1 downto 0)
-  io.paramReady := state === NetworkState.Input && inputIndex === 0 && validParameterId && parameterCount(
-    selectedParameter
-  ) < parameterLimitTable(selectedParameter).asUInt
-  io.inputReady := state === NetworkState.Input && parametersFull && io.enable && !io.paramValid
-  io.scoreValid := state === NetworkState.Score
+  io.paramReady := parameterStore.io.paramReady
+  io.inputReady := state === NetworkState.Input && parameterStore.io.full && io.enable && !io.paramValid
+  val argMax = new ArgMax(dataWidth = 32, elements = ir.scoreCount, indexWidth = 16)
+  argMax.setName("u_argmax")
+  val scoreSample = arenaRead(ir.tensors(ir.outputTensor).offset + outputIndex)
+  io.scoreValid := state === NetworkState.Score && argMax.io.inputReady
   io.scoreIndex := outputIndex.resized
-  io.scoreData := arena.readAsync((ir.tensors(ir.outputTensor).offset + outputIndex).resized)
-  io.classValid := state === NetworkState.Classification
-  io.classData := winningClass
+  io.scoreData := scoreSample
+  argMax.io.inputValid := io.scoreValid && io.scoreReady
+  argMax.io.inputData := scoreSample
+  io.classValid := state === NetworkState.Classification && argMax.io.outputValid
+  io.classData := argMax.io.outputIndex
+  argMax.io.outputReady := state === NetworkState.Classification && io.classReady
 
   // Common completion and requantization helpers keep every operator family bit-exact.
   def finishNode() = {
@@ -457,15 +723,13 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
     rowSum := 0
     when(nodeIndex === ir.nodes.size - 1) {
       state := NetworkState.Score
-      highestScore := Int.MinValue
-      winningClass := 0
     }.otherwise {
       nodeIndex := nodeIndex + 1
       state := NetworkState.Dispatch
     }
   }
   def writeResult(x: SInt) =
-    arena.write(
+    arenaWrite(
       (outputBase + outputIndex).resized,
       Mux(tensorInt32Table(outputTensor), x.resize(32), sat8(x))
     )
@@ -473,39 +737,56 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
     val shift = nodeRequantShiftTable(nodeIndex)
     val a = roundDiv(
       x,
-      (U(1, 64 bits) << params.readAsync(shift.asUInt.resized)(5 downto 0).asUInt).asSInt
+      (U(1, 64 bits) << parameterAt(Mux(shift >= 0, shift.asUInt, U(0)))(5 downto 0).asUInt).asSInt
     )
     val b = roundDiv(
       (x * nodeRequantMultiplierTable(nodeIndex)).resize(64),
       (U(1, 64 bits) << nodeRequantRightShiftTable(nodeIndex).asUInt(5 downto 0)).asSInt
     )
     val c = roundDiv(x, nodeRequantDivisorTable(nodeIndex).resize(64))
+    val channelMultiplierBase = nodeRequantChannelMultiplierTable(nodeIndex)
+    val channelShiftBase = nodeRequantChannelShiftTable(nodeIndex)
+    val requantOutputIndex = Mux(state === NetworkState.MatrixOutput, matrixOutputIndex, outputIndex)
+    val channelCount = nodeRequantChannelCountTable(nodeIndex).asUInt
+    val channelInner = nodeRequantChannelInnerTable(nodeIndex).asUInt
+    val channelIndex = Mux(
+      channelCount > 0,
+      (requantOutputIndex / channelInner) % channelCount,
+      U(0, 32 bits)
+    )
+    val channelMultiplier = parameterAt(
+      Mux(channelMultiplierBase >= 0, channelMultiplierBase.asUInt + channelIndex, U(0))
+    )
+    val channelShift = parameterAt(
+      Mux(channelShiftBase >= 0, channelShiftBase.asUInt + channelIndex, U(0))
+    )
+    val perChannel = new PerChannelRequantize(dataWidth = 8, accWidth = 64)
+    perChannel.setName("u_per_channel_requantize")
+    perChannel.io.value := x.resize(64)
+    perChannel.io.multiplier := channelMultiplier.resize(32)
+    perChannel.io.shift := channelShift(5 downto 0).asUInt
     Mux(
       shift >= 0,
       a,
       Mux(
-        nodeRequantMultiplierTable(nodeIndex) > 0,
-        b,
-        Mux(nodeRequantDivisorTable(nodeIndex) > 0, c, x)
+        channelMultiplierBase >= 0,
+        perChannel.io.result.resize(64),
+        Mux(
+          nodeRequantMultiplierTable(nodeIndex) > 0,
+          b,
+          Mux(nodeRequantDivisorTable(nodeIndex) > 0, c, x)
+        )
       )
     )
   }
+  val executionValue = Mux(state === NetworkState.MatrixOutput, matrixAccumulated, macNext)
+  val requantSource = Mux(state === NetworkState.Copy, copyA.resize(64), executionValue)
+  val requantizedExecutionValue = requant(requantSource)
 
   // Exactly one phase is active per cycle: load, dispatch, execute, or stream results.
   when(state === NetworkState.Input) {
-    when(io.paramValid && io.paramReady) {
-      val byte = Mux(
-        parameterSignedTable(selectedParameter),
-        io.paramData(7 downto 0).resize(32),
-        io.paramData(7 downto 0).asUInt.resize(32).asSInt
-      )
-      params.write(
-        (parameterBaseTable(selectedParameter).asUInt + parameterCount(selectedParameter)).resized,
-        Mux(parameterWidthTable(selectedParameter) === 1, byte, io.paramData)
-      )
-      parameterCount(selectedParameter) := parameterCount(selectedParameter) + 1
-    }.elsewhen(io.inputValid && io.inputReady) {
-      arena.write((ir.tensors.head.offset + inputIndex).resized, io.inputData.resize(32))
+    when(io.inputValid && io.inputReady) {
+      arenaWrite(ir.tensors.head.offset + inputIndex, io.inputData.resize(32))
       when(inputIndex === ir.inputElements - 1) {
         inputIndex := 0
         nodeIndex := 0
@@ -518,147 +799,179 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
       innerIndex := 0
       accumulator := 0
       rowSum := 0
+      rowMean := 0
       variance := 0
-      when(linear || conv || matrix)(state := NetworkState.Mac)
-        .elsewhen(maxPool || avgPool)(state := NetworkState.Pool)
+      matrixBatch := 0
+      matrixRowBase := 0
+      matrixColumnBase := 0
+      matrixReductionBase := 0
+      matrixLoadCount := 0
+      matrixOutputCount := 0
+      when(linear || matrix)(state := NetworkState.MatrixConfig)
+        .elsewhen(conv)(state := NetworkState.Mac)
+        .elsewhen(dispatcher.io.pooling)(state := NetworkState.Pool)
         .elsewhen(reduction)(state := NetworkState.Reduce)
-        .elsewhen(layerNorm)(state := NetworkState.LayerNormSum)
-        .elsewhen(currentOpcode === Softmax)(state := NetworkState.SoftmaxMax)
-        .otherwise(state := NetworkState.Copy)
+        .elsewhen(layerNorm)(
+          state := Mux(rmsNorm, NetworkState.LayerNormVariance, NetworkState.LayerNormSum)
+        )
+      .elsewhen(dispatcher.io.softmax)(state := NetworkState.SoftmaxMax)
+      .elsewhen(gather)(state := NetworkState.GatherIndex)
+      .elsewhen(zeroCopyView)(finishNode())
+      .otherwise(state := NetworkState.Copy)
+    }
+    .elsewhen(state === NetworkState.GatherIndex) {
+      gatherIndexValue := copyB
+      state := NetworkState.Copy
+    }
+    .elsewhen(state === NetworkState.MatrixConfig) {
+      when(matrixEngine.io.cfgReady) {
+        matrixLoadCount := 0
+        state := NetworkState.MatrixLoadA
+      }
+    }
+    .elsewhen(state === NetworkState.MatrixLoadA) {
+      when(matrixEngine.io.aReady) {
+        when(matrixLoadCount === matrixActiveRows * matrixActiveReduction - 1) {
+          matrixLoadCount := 0
+          state := NetworkState.MatrixLoadB
+        }.otherwise(matrixLoadCount := matrixLoadCount + 1)
+      }
+    }
+    .elsewhen(state === NetworkState.MatrixLoadB) {
+      when(matrixEngine.io.bReady) {
+        val matrixBElements =
+          if (ir.matrixSparse2of4) (matrixActiveReduction >> 2) * matrixActiveColumns
+          else matrixActiveReduction * matrixActiveColumns
+        when(matrixLoadCount === matrixBElements - 1) {
+          matrixLoadCount := 0
+          state := NetworkState.MatrixStart
+        }.otherwise(matrixLoadCount := matrixLoadCount + 1)
+      }
+    }
+    .elsewhen(state === NetworkState.MatrixStart) {
+      when(matrixEngine.io.startReady) {
+        matrixOutputCount := 0
+        state := NetworkState.MatrixOutput
+      }
+    }
+    .elsewhen(state === NetworkState.MatrixOutput) {
+      when(matrixEngine.io.cValid) {
+        val finalReductionBlock =
+          matrixReductionBase + matrixActiveReduction === matrixReductionLength
+        arenaWrite(
+          (outputBase + matrixOutputIndex).resized,
+          Mux(
+            finalReductionBlock,
+            Mux(
+              tensorInt32Table(outputTensor),
+              requantizedExecutionValue.resize(32),
+              sat8(requantizedExecutionValue)
+            ),
+            matrixAccumulated.resize(32)
+          )
+        )
+        when(matrixOutputCount === matrixActiveRows * matrixActiveColumns - 1) {
+          matrixOutputCount := 0
+          when(matrixReductionBase + matrixActiveReduction < matrixReductionLength) {
+            matrixReductionBase := matrixReductionBase + matrixActiveReduction
+            state := NetworkState.MatrixConfig
+          }.elsewhen(matrixColumnBase + matrixActiveColumns < matrixTotalColumns) {
+            matrixReductionBase := 0
+            matrixColumnBase := matrixColumnBase + matrixActiveColumns
+            state := NetworkState.MatrixConfig
+          }.elsewhen(matrixRowBase + matrixActiveRows < matrixTotalRows) {
+            matrixReductionBase := 0
+            matrixColumnBase := 0
+            matrixRowBase := matrixRowBase + matrixActiveRows
+            state := NetworkState.MatrixConfig
+          }.elsewhen(matrixBatch + 1 < matrixBatches) {
+            matrixReductionBase := 0
+            matrixColumnBase := 0
+            matrixRowBase := 0
+            matrixBatch := matrixBatch + 1
+            state := NetworkState.MatrixConfig
+          }.otherwise(finishNode())
+        }.otherwise(matrixOutputCount := matrixOutputCount + 1)
+      }
     }
     .elsewhen(state === NetworkState.Mac) {
-      when(innerIndex === macLimit - 1) {
-        writeResult(requant(macNext))
+      when(executionCounter.io.innerLast) {
+        writeResult(requantizedExecutionValue)
         innerIndex := 0
         accumulator := 0
-        when(outputIndex === outputElements - 1)(finishNode()).otherwise(
-          outputIndex := outputIndex + 1
+        when(executionCounter.io.outputLast)(finishNode()).otherwise(
+          outputIndex := executionCounter.io.nextOutput
         )
       }.otherwise {
         accumulator := macNext
-        innerIndex := innerIndex + 1
+        innerIndex := executionCounter.io.nextInner
       }
     }
     .elsewhen(state === NetworkState.Copy) {
       val transformed = SInt(64 bits)
-      transformed := copyA.resize(64)
+      transformed := tensorResult
+      when(
+        currentOpcode === Relu || currentOpcode === Relu6 || currentOpcode === Leaky ||
+          currentOpcode === HardSwish || currentOpcode === Gelu || currentOpcode === Sigmoid ||
+          currentOpcode === Tanh || currentOpcode === Silu
+      )(transformed := activationResult)
       switch(currentOpcode) {
-        is(Relu)(transformed := Mux(copyA < 0, S(0, 64 bits), copyA.resize(64)))
-        is(Relu6) {
-          transformed := Mux(
-            copyA < 0,
-            S(0, 64 bits),
-            Mux(
-              copyA > nodeParameterTable(nodeIndex),
-              nodeParameterTable(nodeIndex).resize(64),
-              copyA.resize(64)
-            )
-          )
-        }
-        is(Leaky) {
-          transformed := Mux(
-            copyA < 0,
-            roundDiv(copyA.resize(64) * nodeParameterTable(nodeIndex), S(128, 64 bits)),
-            copyA.resize(64)
-          )
-        }
-        is(HardSwish) {
-          transformed := Mux(
-            copyA <= -48,
-            S(0, 64 bits),
-            Mux(
-              copyA >= 48,
-              copyA.resize(64),
-              roundDiv((copyA.resize(64) * (copyA + 48)).resize(64), S(96, 64 bits))
-            )
-          )
-        }
-        is(Gelu)(transformed := gelu((copyA(7 downto 0).asUInt + 128).resized).resize(64))
-        is(Sigmoid)(transformed := sigmoid((copyA(7 downto 0).asUInt + 128).resized).resize(64))
-        is(Tanh)(transformed := tanh((copyA(7 downto 0).asUInt + 128).resized).resize(64))
-        is(Silu)(transformed := silu((copyA(7 downto 0).asUInt + 128).resized).resize(64))
-        is(Add)(transformed := copyA.resize(64) + copyB.resize(64))
-        is(Multiply)(transformed := requant((copyA * copyB).resize(64)))
-        is(Maximum)(transformed := Mux(copyA > copyB, copyA, copyB).resize(64))
-        is(Minimum)(transformed := Mux(copyA < copyB, copyA, copyB).resize(64))
         is(ParameterAdd) {
-          transformed := copyA
-            .resize(64) + params
-            .readAsync((nodeValueTable(nodeIndex).asUInt + outputIndex).resized)
-            .resize(64)
+          transformed := copyA.resize(64) + parameterAt(
+            nodeValueTable(nodeIndex).asUInt + outputIndex
+          ).resize(64)
         }
-        is(BatchNorm) {
-          transformed := roundDiv(
-            (copyA.resize(64) * params
-              .readAsync((nodeMultiplierTable(nodeIndex).asUInt + batchNormChannel).resized)
-              .resize(64) + params
-              .readAsync((nodeBiasTable(nodeIndex).asUInt + batchNormChannel).resized)
-              .resize(64))
-              .resize(64),
-            (U(1, 64 bits) << params
-              .readAsync((nodeShiftTable(nodeIndex).asUInt + batchNormChannel).resized)(5 downto 0)
-              .asUInt).asSInt
-          )
-        }
-        is(Requantize)(transformed := requant(copyA.resize(64)))
+      is(BatchNorm) {
+        transformed := normalizationResult
+      }
+      is(RoPE) {
+        transformed := rotaryResult
+      }
+      is(Embedding) {
+        transformed := embeddingResult
+      }
+      is(Gather) {
+        transformed := gatherResult
+      }
+      }
+      when(nodeRequantChannelMultiplierTable(nodeIndex) >= 0) {
+        transformed := requantizedExecutionValue
       }
       writeResult(transformed)
-      when(outputIndex === outputElements - 1)(finishNode()).otherwise(
-        outputIndex := outputIndex + 1
-      )
+      when(executionCounter.io.outputLast)(finishNode()).otherwise {
+        outputIndex := executionCounter.io.nextOutput
+        when(gather)(state := NetworkState.GatherIndex)
+      }
     }
     .elsewhen(state === NetworkState.Pool) {
-      val sample = Mux(
-        poolValid,
-        arena.readAsync(poolAddress.resized),
-        Mux(avgPool, S(0, 32 bits), S(-128, 32 bits))
-      )
-      val next = Mux(
-        maxPool,
-        Mux(innerIndex === 0 || sample > accumulator, sample.resize(64), accumulator),
-        accumulator + sample.resize(64)
-      )
-      when(innerIndex === poolLimit - 1) {
-        writeResult(Mux(avgPool, roundDiv(next, poolLimit.asSInt.resize(64)), next))
+      when(executionCounter.io.innerLast) {
+        writeResult(poolResult)
         innerIndex := 0
         accumulator := 0
-        when(outputIndex === outputElements - 1)(finishNode()).otherwise(
-          outputIndex := outputIndex + 1
+        when(executionCounter.io.outputLast)(finishNode()).otherwise(
+          outputIndex := executionCounter.io.nextOutput
         )
       }.otherwise {
-        accumulator := next
-        innerIndex := innerIndex + 1
+        accumulator := poolNext
+        innerIndex := executionCounter.io.nextInner
       }
     }
     .elsewhen(state === NetworkState.Reduce) {
-      val sample = arena.readAsync(reduceAddress.resized)
-      val next = Mux(
-        currentOpcode === ReduceMax,
-        Mux(innerIndex === 0 || sample > accumulator, sample.resize(64), accumulator),
-        accumulator + sample.resize(64)
-      )
-      when(innerIndex === reduceLimit - 1) {
-        writeResult(
-          Mux(
-            currentOpcode === Gap || currentOpcode === Mean,
-            roundDiv(next, reduceLimit.asSInt.resize(64)),
-            next
-          )
-        )
+      when(executionCounter.io.innerLast) {
+        writeResult(reductionResult)
         innerIndex := 0
         accumulator := 0
-        when(outputIndex === outputElements - 1)(finishNode()).otherwise(
-          outputIndex := outputIndex + 1
+        when(executionCounter.io.outputLast)(finishNode()).otherwise(
+          outputIndex := executionCounter.io.nextOutput
         )
       }.otherwise {
-        accumulator := next
-        innerIndex := innerIndex + 1
+        accumulator := reductionNext
+        innerIndex := executionCounter.io.nextInner
       }
     }
     .elsewhen(state === NetworkState.LayerNormSum) {
-      val base = (outputIndex / lastDim) * lastDim
-      val next = rowSum + arena.readAsync((primaryBase + base + innerIndex).resized).resize(64)
-      when(innerIndex === lastDim - 1) {
+      val next = normalizationSumNext
+      when(executionCounter.io.innerLast) {
         rowMean := next / lastDim.asSInt.resize(64)
         rowSum := 0
         variance := 0
@@ -666,116 +979,107 @@ final class OpenAccelNetwork(ir: NetworkIr) extends Component {
         state := NetworkState.LayerNormVariance
       }.otherwise {
         rowSum := next
-        innerIndex := innerIndex + 1
+        innerIndex := executionCounter.io.nextInner
       }
     }
     .elsewhen(state === NetworkState.LayerNormVariance) {
-      val base = (outputIndex / lastDim) * lastDim
-      val difference =
-        arena.readAsync((primaryBase + base + innerIndex).resized).resize(64) - rowMean
-      val next = (variance + difference * difference).resize(64)
-      when(innerIndex === lastDim - 1) {
+      val next = normalizationVarianceNext
+      when(executionCounter.io.innerLast) {
         val root = isqrt((next / lastDim.asSInt.resize(64)).asUInt)
         denominator := Mux(root === 0, U(1, 32 bits), root).resize(32)
         innerIndex := 0
         state := NetworkState.LayerNormOutput
       }.otherwise {
         variance := next
-        innerIndex := innerIndex + 1
+        innerIndex := executionCounter.io.nextInner
       }
     }
     .elsewhen(state === NetworkState.LayerNormOutput) {
-      val difference = arena.readAsync((primaryBase + outputIndex).resized).resize(64) - rowMean
-      val normalized = (difference * 16 / denominator.asSInt).resize(64)
-      val affine = roundDiv(
-        (normalized * params.readAsync(
-          (nodeGammaTable(nodeIndex).asUInt + outputIndex % lastDim).resized
-        ))
-          .resize(64),
-        S(64, 64 bits)
-      ) + params
-        .readAsync((nodeBetaTable(nodeIndex).asUInt + outputIndex % lastDim).resized)
-        .resize(64)
-      writeResult(Mux(currentOpcode === AffineLayerNorm, affine, normalized))
-      when(outputIndex === outputElements - 1)(finishNode())
-        .elsewhen(outputIndex % lastDim === lastDim - 1) {
-          outputIndex := outputIndex + 1
+      writeResult(normalizationResult)
+      when(executionCounter.io.outputLast)(finishNode())
+        .elsewhen(executionCounter.io.rowLast) {
+          outputIndex := executionCounter.io.nextOutput
           innerIndex := 0
           rowSum := 0
-          state := NetworkState.LayerNormSum
+          rowMean := 0
+          variance := 0
+          state := Mux(rmsNorm, NetworkState.LayerNormVariance, NetworkState.LayerNormSum)
         }
-        .otherwise(outputIndex := outputIndex + 1)
+        .otherwise(outputIndex := executionCounter.io.nextOutput)
     }
     .elsewhen(state === NetworkState.SoftmaxMax) {
-      val base = (outputIndex / lastDim) * lastDim
-      val sample = arena.readAsync((primaryBase + base + innerIndex).resized)
-      when(innerIndex === 0 || sample > rowMax)(rowMax := sample)
-      when(innerIndex === lastDim - 1) {
+      rowMax := softmaxMaximumNext
+      when(executionCounter.io.innerLast) {
         innerIndex := 0
         exponentialSum := 0
         state := NetworkState.SoftmaxSum
       }
-        .otherwise(innerIndex := innerIndex + 1)
+        .otherwise(innerIndex := executionCounter.io.nextInner)
     }
     .elsewhen(state === NetworkState.SoftmaxSum) {
-      val base = (outputIndex / lastDim) * lastDim
-      val sample = arena.readAsync((primaryBase + base + innerIndex).resized)
-      val difference = Mux(rowMax - sample > 255, U(255), (rowMax - sample).asUInt).resize(8)
-      val next = exponentialSum + softmaxLut(difference)
-      exponentialSum := next
-      when(innerIndex === lastDim - 1) {
+      exponentialSum := softmaxSumNext
+      when(executionCounter.io.innerLast) {
         innerIndex := 0
         state := NetworkState.SoftmaxOutput
       }.otherwise {
-        innerIndex := innerIndex + 1
+        innerIndex := executionCounter.io.nextInner
       }
     }
     .elsewhen(state === NetworkState.SoftmaxOutput) {
-      val sample = arena.readAsync((primaryBase + outputIndex).resized)
-      val difference = Mux(rowMax - sample > 255, U(255), (rowMax - sample).asUInt).resize(8)
-      val probability = (softmaxLut(difference) * 128 + exponentialSum / 2) / exponentialSum
-      arena.write(
+      arenaWrite(
         (outputBase + outputIndex).resized,
-        Mux(probability > 127, S(127, 32 bits), probability.asSInt.resize(32))
+        softmaxProbability
       )
-      when(outputIndex === outputElements - 1)(finishNode())
-        .elsewhen(outputIndex % lastDim === lastDim - 1) {
-          outputIndex := outputIndex + 1
+      when(executionCounter.io.outputLast)(finishNode())
+        .elsewhen(executionCounter.io.rowLast) {
+          outputIndex := executionCounter.io.nextOutput
           innerIndex := 0
           state := NetworkState.SoftmaxMax
         }
-        .otherwise(outputIndex := outputIndex + 1)
+        .otherwise(outputIndex := executionCounter.io.nextOutput)
     }
     .elsewhen(state === NetworkState.Score) {
-      when(io.scoreReady) {
-        val sample = arena.readAsync((ir.tensors(ir.outputTensor).offset + outputIndex).resized)
-        when(sample > highestScore) {
-          highestScore := sample
-          winningClass := outputIndex.resized
-        }
-        when(outputIndex === ir.scoreCount - 1) {
-          when(sample > highestScore)(winningClass := outputIndex.resized)
+      when(io.scoreValid && io.scoreReady) {
+        when(executionCounter.io.outputLast) {
           state := NetworkState.Classification
-        }.otherwise(outputIndex := outputIndex + 1)
+        }.otherwise(outputIndex := executionCounter.io.nextOutput)
       }
     }
     .elsewhen(state === NetworkState.Classification) {
-      when(io.classReady) {
+      when(io.classValid && io.classReady) {
         state := NetworkState.Input
         inputIndex := 0
       }
     }
+
+  require(nextArenaReadPort == arenaReadPorts, "TensorArena read-port budget is stale")
+  require(nextArenaWritePort == arenaWritePorts, "TensorArena write-port budget is stale")
+
 }
 object OpenAccelNetworkGen {
   def main(args: Array[String]): Unit = {
-    require(args.length >= 6)
+    require(args.length >= 8)
     val target = Paths.get(args(0)).toAbsolutePath
     Files.createDirectories(target)
     val ir = NetworkIr.load(Paths.get(args(1)).toAbsolutePath)
+    val arrayRows = args(3).toInt
+    val arrayCols = args(4).toInt
+    val arrayMaxK = args(5).toInt
+    val activationBanks = args(6).toInt
+    val parameterBanks = args(7).toInt
     SpinalConfig(
       targetDirectory = target.toString,
       oneFilePerComponent = true,
       defaultConfigForClockDomains = ClockDomainConfig(resetKind = SYNC)
-    ).generateVerilog(new OpenAccelNetwork(ir))
+    ).generateVerilog(
+      new OpenAccelNetwork(
+        ir,
+        arrayRows,
+        arrayCols,
+        arrayMaxK,
+        activationBanks,
+        parameterBanks
+      )
+    )
   }
 }

@@ -15,6 +15,38 @@ config NETWORK_ARRAY_MAX_K
   default 32
 endmenu
 
+menu "CNN Compute"
+config NETWORK_CONV_MAC_LANES
+  int "Convolution MAC lanes"
+  range 1 8
+  default 1
+  help
+    Number of convolution taps accumulated per cycle. Supported values are
+    1, 2, 4, and 8. This is a generation-time area/performance tradeoff.
+config NETWORK_DEPTHWISE_CHANNEL_LANES
+  int "Depthwise channel lanes"
+  range 1 8
+  default 1
+  help
+    Number of output channels evaluated in parallel by depthwise convolution.
+    Supported values are 1, 2, 4, and 8. Tail channels are masked.
+endmenu
+
+menu "Network Memory"
+config NETWORK_ACTIVATION_BANKS
+  int "Activation-memory banks"
+  range 1 8
+  default 4
+  help
+    Number of address-interleaved TensorArena banks. Use a power of two: 1, 2, 4, or 8.
+config NETWORK_PARAMETER_BANKS
+  int "Parameter-memory banks"
+  range 1 8
+  default 4
+  help
+    Number of address-interleaved ParameterStore banks. Use a power of two: 1, 2, 4, or 8.
+endmenu
+
 choice
   prompt "CNN network mapping"
   default NETWORK_MAPPING_STRUCTURAL
@@ -38,7 +70,7 @@ endchoice
 menu "Trace & Debug"
 config WAVE
   bool "Generate VCD waveform"
-  default y
+  default n
 config DIFFTEST
   bool "Enable deterministic backend regression checks"
   default y

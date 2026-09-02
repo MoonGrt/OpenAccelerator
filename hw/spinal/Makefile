@@ -1,5 +1,7 @@
 BACKEND_NAME := spinal
 MILL_MODULE := spinal
+MILL_NETWORK_MODULE := spinalNetwork
+SBT_NETWORK_PROJECT := network
 RTL_EXTENSION := v
 SYSTOLIC_GENERATOR := accel.TiledSystolicArrayGen
 NETWORK_GENERATOR := accel.OpenAccelNetworkGen

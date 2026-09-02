@@ -10,10 +10,13 @@ runtime:
   nearest-away rounding and matrix arithmetic boundary behavior.
 - `dag_runtime/` runs a small branch graph through the actual RTL runtime to
   cover activation-arena reuse, arbitrary-axis Concat and transposed MatMul.
-- `component_network/` runs the ABI-v4 component fixture through the actual
-  RTL runtime. It covers padding, nearest resize, slicing, integer BatchNorm,
-  Sigmoid/Tanh/SiLU, elementwise arithmetic, and sum/max reductions without
-  requiring a trained model.
+- `component_network/` runs current-opcode-ABI component fixtures through the
+  actual RTL runtime. It covers padding, nearest resize, slicing, integer
+  BatchNorm, Sigmoid/Tanh/SiLU, elementwise arithmetic, sum/max reductions,
+  token Embedding, arbitrary-axis Gather, and a complete tiny masked-attention
+  TextEncoder without requiring a trained model. `network_per_channel.json`
+  covers signed per-channel multiplier/shift addressing through generic,
+  structural, and shared network mappings.
 
 Run these tests with:
 

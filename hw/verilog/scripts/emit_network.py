@@ -8,8 +8,9 @@ from pathlib import Path
 
 def integer_array(name: str, values: list[int]) -> str:
     """Format one unpacked SystemVerilog integer parameter array."""
-    body = ", ".join(map(str, values))
-    return f"  localparam integer {name} [0:{len(values) - 1}] = '{{{body}}};"
+    physical_values = values or [0]
+    body = ", ".join(map(str, physical_values))
+    return f"  localparam integer {name} [0:{len(physical_values) - 1}] = '{{{body}}};"
 
 
 def padded_shape(shape: list[int]) -> list[int]:
@@ -65,6 +66,33 @@ def main() -> int:
         order = list(attribute(node, "order", [0, 1, 2, 3]))
         return (order + [0, 1, 2, 3])[index]
 
+    def gather_shape_value(node: dict, field: str) -> int:
+        if node["op"] != "gather":
+            return 0
+        data = tensors[node["inputs"][0]]
+        indices = tensors[node["inputs"][1]]
+        axis = attribute(node, "axis")
+        if field == "axis_dimension":
+            return data["shape"][axis]
+        if field == "inner_size":
+            result = 1
+            for dimension in data["shape"][axis + 1 :]:
+                result *= dimension
+            return result
+        return indices["elements"]
+
+    def requantize_shape_value(node: dict, field: str) -> int:
+        axis = requantize_attribute(node, "axis", -1)
+        if axis < 0:
+            return 0 if field == "channels" else 1
+        shape = tensors[node["output"]]["shape"]
+        if field == "channels":
+            return shape[axis]
+        result = 1
+        for dimension in shape[axis + 1 :]:
+            result *= dimension
+        return result
+
     array = ir["network_array"]
     lines = [
         "// Generated from neutral IR v2; do not edit.",
@@ -77,11 +105,13 @@ def main() -> int:
         f"  localparam integer OA_INPUT_COUNT={ir['input_elements']};",
         f"  localparam integer OA_SCORE_COUNT={ir['score_count']};",
         f"  localparam integer OA_ARENA_WORDS={ir['activation_arena_words']};",
-        f"  localparam integer OA_PARAM_ELEMENTS={max(1, ir['parameter_elements'])};",
+        f"  localparam integer OA_PARAM_ELEMENTS={max(1, ir['parameter_storage_words'])};",
         f"  localparam integer OA_OUTPUT_TENSOR={ir['output_tensor']};",
         f"  localparam integer OA_ARRAY_M={array['rows']};",
         f"  localparam integer OA_ARRAY_N={array['cols']};",
         f"  localparam integer OA_ARRAY_MAX_K={array['max_k']};",
+        f"  localparam integer OA_MATRIX_WEIGHT_WIDTH={ir['matrix_weight_width']};",
+        f"  localparam integer OA_MATRIX_SPARSE_2_OF_4={int(ir['matrix_sparse_2_of_4'])};",
     ]
 
     tensor_fields = {
@@ -100,8 +130,11 @@ def main() -> int:
     parameter_fields = {
         "OA_P_BASE": [parameter["element_offset"] for parameter in parameters],
         "OA_P_COUNT": [parameter["count"] for parameter in parameters],
+        "OA_P_STORAGE_BASE": [parameter["storage_word_offset"] for parameter in parameters],
+        "OA_P_WORD_COUNT": [parameter["storage_words"] for parameter in parameters],
         "OA_P_WIDTH": [4 if parameter["dtype"] == "int32-le" else 1 for parameter in parameters],
         "OA_P_SIGNED": [0 if parameter["dtype"] == "uint8" else 1 for parameter in parameters],
+        "OA_P_ENCODING": [parameter["encoding"] for parameter in parameters],
     }
     for name, values in parameter_fields.items():
         lines.append(integer_array(name, values))
@@ -121,6 +154,13 @@ def main() -> int:
         "OA_BIAS": node_values(lambda node: binding(node, "bias")),
         "OA_GAMMA": node_values(lambda node: binding(node, "gamma")),
         "OA_BETA": node_values(lambda node: binding(node, "beta")),
+        "OA_COSINE": node_values(lambda node: binding(node, "cosine")),
+        "OA_SINE": node_values(lambda node: binding(node, "sine")),
+        "OA_VOCAB_SIZE": node_values(lambda node: attribute(node, "vocab_size", 0)),
+        "OA_EMBEDDING_DIM": node_values(lambda node: attribute(node, "embedding_dim", 0)),
+        "OA_GATHER_AXIS_DIM": node_values(lambda node: gather_shape_value(node, "axis_dimension")),
+        "OA_GATHER_INNER": node_values(lambda node: gather_shape_value(node, "inner_size")),
+        "OA_GATHER_INDEX_COUNT": node_values(lambda node: gather_shape_value(node, "index_count")),
         "OA_VALUE": node_values(lambda node: binding(node, "value")),
         "OA_MULTIPLIER": node_values(lambda node: binding(node, "multiplier")),
         "OA_SHIFT": node_values(lambda node: binding(node, "shift")),
@@ -167,6 +207,14 @@ def main() -> int:
                 -1,
             )
         ),
+        "OA_RQ_CHANNEL_MULT": node_values(
+            lambda node: parameter_bases.get(requantize_attribute(node, "multipliers"), -1)
+        ),
+        "OA_RQ_CHANNEL_SHIFT": node_values(
+            lambda node: parameter_bases.get(requantize_attribute(node, "shifts"), -1)
+        ),
+        "OA_RQ_CHANNELS": node_values(lambda node: requantize_shape_value(node, "channels")),
+        "OA_RQ_INNER": node_values(lambda node: requantize_shape_value(node, "inner")),
         "OA_RQ_MULT": node_values(lambda node: requantize_attribute(node, "multiplier", 0)),
         "OA_RQ_RIGHT": node_values(lambda node: requantize_attribute(node, "right_shift", 0)),
         "OA_RQ_DIV": node_values(lambda node: requantize_attribute(node, "divisor", 0)),

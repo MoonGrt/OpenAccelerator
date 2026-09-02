@@ -19,6 +19,11 @@ NETWORK_IR ?=
 NETWORK_ARRAY_M ?= 4
 NETWORK_ARRAY_N ?= 4
 NETWORK_ARRAY_MAX_K ?= 32
+NETWORK_WEIGHT_WIDTH ?= 8
+NETWORK_CONV_MAC_LANES ?= 1
+NETWORK_DEPTHWISE_CHANNEL_LANES ?= 1
+NETWORK_ACTIVATION_BANKS ?= 4
+NETWORK_PARAMETER_BANKS ?= 4
 COMPONENT ?= DotProduct
 COMPONENT_DATA_WIDTH ?= 8
 COMPONENT_ACC_WIDTH ?= 32
@@ -43,12 +48,35 @@ TOP := OpenAccelNetwork
 GENERATOR := $(NETWORK_GENERATOR)
 DRIVER :=
 SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
-GENERATOR_ARGS := $(abspath $(NETWORK_IR)) $(CURDIR) $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
+GENERATOR_ARGS := $(abspath $(NETWORK_IR)) $(CURDIR) $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K) $(NETWORK_ACTIVATION_BANKS) $(NETWORK_PARAMETER_BANKS)
 DRIVER_FLAGS :=
 SCALA_SOURCES := src/main/scala/accel/OpenAccelNetwork.scala \
+  src/main/scala/accel/ExecutionCounter.scala \
+  src/main/scala/accel/NetworkDispatcher.scala \
   src/main/scala/accel/NetworkInterface.scala \
   src/main/scala/accel/NetworkIr.scala \
-  src/main/scala/accel/NetworkOpcode.scala
+  src/main/scala/accel/NetworkOpcode.scala \
+  src/main/scala/accel/NetworkState.scala \
+  src/main/scala/memory/ParameterStore.scala \
+  src/main/scala/memory/local/MatrixAddressGenerator.scala \
+  src/main/scala/memory/local/ReductionAddressGenerator.scala \
+  src/main/scala/memory/local/SpatialWindowAddressGenerator.scala \
+  src/main/scala/memory/local/TensorArena.scala \
+  src/main/scala/memory/local/TensorCoordinateDecoder.scala \
+  src/main/scala/memory/local/TensorTransformAddressGenerator.scala \
+  src/main/scala/memory/local/BroadcastAddressGenerator.scala \
+  src/main/scala/operators/activation/ActivationNode.scala \
+  src/main/scala/operators/cnn/ConvNode.scala \
+  src/main/scala/operators/cnn/LinearNode.scala \
+  src/main/scala/operators/cnn/PoolNode.scala \
+  src/main/scala/operators/matrix/MatMulNode.scala \
+  src/main/scala/operators/normalization/NormalizationNode.scala \
+  src/main/scala/operators/normalization/SoftmaxNode.scala \
+  src/main/scala/operators/reduction/ArgMax.scala \
+  src/main/scala/operators/reduction/ReductionNode.scala \
+  src/main/scala/operators/tensor/TensorNode.scala \
+  src/main/scala/operators/transformer/EmbeddingNode.scala \
+  src/main/scala/operators/transformer/RotaryNode.scala
 else ifneq ($(filter $(DESIGN),network-structural network-shared),)
 ifeq ($(strip $(NETWORK_HASH)),)
 $(error NETWORK_HASH is required for $(DESIGN))
@@ -62,20 +90,38 @@ DRIVER :=
 SHAPE_KEY := $(TOOL)/$(NETWORK_HASH)
 CNN_MAPPING := $(patsubst network-%,%,$(DESIGN))
 GENERATOR_ARGS := $(abspath $(NETWORK_IR)) $(CURDIR) $(CNN_MAPPING) \
-  $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
+  $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K) \
+  $(NETWORK_ACTIVATION_BANKS) $(NETWORK_PARAMETER_BANKS) $(NETWORK_CONV_MAC_LANES) \
+  $(NETWORK_DEPTHWISE_CHANNEL_LANES)
 DRIVER_FLAGS :=
 SCALA_SOURCES := src/main/scala/accel/CnnStructureGenerator.scala \
+  src/main/scala/accel/CnnStructure.scala \
+  src/main/scala/accel/CnnMappedNetwork.scala \
+  src/main/scala/accel/CnnNodeEngine.scala \
   src/main/scala/accel/OpenAccelNetwork.scala \
   src/main/scala/accel/NetworkInterface.scala \
   src/main/scala/accel/NetworkIr.scala \
-  src/main/scala/accel/NetworkOpcode.scala
+  src/main/scala/accel/NetworkOpcode.scala \
+  src/main/scala/accel/NetworkState.scala \
+  src/main/scala/memory/ParameterStore.scala \
+  src/main/scala/memory/local/TensorArena.scala \
+  src/main/scala/operators/activation/ActivationNode.scala \
+  src/main/scala/operators/cnn/ConvNode.scala \
+  src/main/scala/operators/cnn/DepthwiseChannelEngine.scala \
+  src/main/scala/operators/cnn/LinearNode.scala \
+  src/main/scala/operators/cnn/PoolNode.scala \
+  src/main/scala/operators/normalization/NormalizationNode.scala \
+  src/main/scala/operators/normalization/SoftmaxNode.scala \
+  src/main/scala/operators/reduction/ArgMax.scala \
+  src/main/scala/operators/reduction/ReductionNode.scala \
+  src/main/scala/operators/tensor/TensorNode.scala
 else ifeq ($(DESIGN),matmul-engine)
 TOP := MatMulEngine
 GENERATOR := $(MATMUL_GENERATOR)
 DRIVER := $(OPENACCEL_HOME)/hw/common/tests/matmul_engine/matmul_engine_main.cpp
-SHAPE_KEY := m$(NETWORK_ARRAY_M)n$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)
-GENERATOR_ARGS := $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K)
-DRIVER_FLAGS := -CFLAGS "-DNETWORK_ARRAY_M=$(NETWORK_ARRAY_M) -DNETWORK_ARRAY_N=$(NETWORK_ARRAY_N) -DNETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)"
+SHAPE_KEY := m$(NETWORK_ARRAY_M)n$(NETWORK_ARRAY_N)k$(NETWORK_ARRAY_MAX_K)w$(NETWORK_WEIGHT_WIDTH)
+GENERATOR_ARGS := $(NETWORK_ARRAY_M) $(NETWORK_ARRAY_N) $(NETWORK_ARRAY_MAX_K) $(NETWORK_WEIGHT_WIDTH)
+DRIVER_FLAGS := -CFLAGS "-DNETWORK_ARRAY_M=$(NETWORK_ARRAY_M) -DNETWORK_ARRAY_N=$(NETWORK_ARRAY_N) -DNETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K) -DNETWORK_WEIGHT_WIDTH=$(NETWORK_WEIGHT_WIDTH)"
 SCALA_SOURCES := src/main/scala/compute/array/MatMulEngine.scala \
   src/main/scala/compute/array/SystolicArray.scala
 else ifeq ($(DESIGN),operators)
@@ -105,17 +151,20 @@ RTL_DIR := $(RTL_ROOT)/$(DESIGN)/$(SHAPE_KEY)
 RTL := $(RTL_DIR)/$(TOP).$(RTL_EXTENSION)
 GEN_STAMP := $(RTL_DIR)/.$(TOOL).stamp
 GENERATED_RTL = $(wildcard $(RTL_DIR)/*.v $(RTL_DIR)/*.sv)
+ACTIVE_MILL_MODULE := $(if $(filter network-%,$(DESIGN)),$(MILL_NETWORK_MODULE),$(MILL_MODULE))
+ACTIVE_SBT_PREFIX := $(if $(filter network-%,$(DESIGN)),$(SBT_NETWORK_PROJECT) / ,)
+SCALA_BUILD_FILES := $(if $(filter sbt,$(TOOL)),build.sbt project/build.properties,build.mill)
 
 rtl: $(GEN_STAMP)
 
 $(GEN_STAMP): $(SCALA_SOURCES) $(if $(filter network-%,$(DESIGN)),$(NETWORK_IR)) \
-    build.sbt build.mill project/build.properties Makefile $(OPENACCEL_HOME)/hw/common/scala-backend.mk
+    $(SCALA_BUILD_FILES) Makefile $(OPENACCEL_HOME)/hw/common/scala-backend.mk
 	@rm -rf $(RTL_DIR)
 	@mkdir -p $(RTL_DIR)
 	@if [ "$(TOOL)" = sbt ]; then \
-	  sbt -batch "runMain $(GENERATOR) $(abspath $(RTL_DIR)) $(GENERATOR_ARGS)"; \
+	  sbt -batch "$(ACTIVE_SBT_PREFIX)runMain $(GENERATOR) $(abspath $(RTL_DIR)) $(GENERATOR_ARGS)"; \
 	else \
-	  mill -i $(MILL_MODULE).runMain $(GENERATOR) $(abspath $(RTL_DIR)) $(GENERATOR_ARGS); \
+	  mill -i $(ACTIVE_MILL_MODULE).runMain $(GENERATOR) $(abspath $(RTL_DIR)) $(GENERATOR_ARGS); \
 	fi
 	@test -s $(RTL)
 	@touch $@

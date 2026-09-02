@@ -6,7 +6,7 @@ import mill.scalalib._
 
 val spinalVersion = "1.12.0"
 
-object spinal extends SbtModule {
+trait SpinalModule extends SbtModule {
   def scalaVersion = "2.13.12"
   override def moduleDir = super.moduleDir / os.up
   override def scalacOptions = Seq("-language:reflectiveCalls")
@@ -18,6 +18,55 @@ object spinal extends SbtModule {
   override def scalacPluginMvnDeps =
     Seq(mvn"com.github.spinalhdl::spinalhdl-idsl-plugin:$spinalVersion")
   override def forkWorkingDir = Task { moduleDir / "build" }
+}
+
+object spinal extends SpinalModule
+
+/** Lean elaboration module used by configuration-driven network builds.
+  *
+  * It compiles only the controller, mapped-node components, and memory blocks
+  * consumed by a network. Standalone educational components remain outside
+  * the ordinary `make run` dependency graph.
+  */
+object spinalNetwork extends SpinalModule {
+  override def sources = Task.Sources(
+    moduleDir / "src/main/scala/accel/CnnStructureGenerator.scala",
+    moduleDir / "src/main/scala/accel/CnnStructure.scala",
+    moduleDir / "src/main/scala/accel/CnnMappedNetwork.scala",
+    moduleDir / "src/main/scala/accel/CnnNodeEngine.scala",
+    moduleDir / "src/main/scala/accel/ExecutionCounter.scala",
+    moduleDir / "src/main/scala/accel/NetworkInterface.scala",
+    moduleDir / "src/main/scala/accel/NetworkIr.scala",
+    moduleDir / "src/main/scala/accel/NetworkOpcode.scala",
+    moduleDir / "src/main/scala/accel/NetworkDispatcher.scala",
+    moduleDir / "src/main/scala/accel/NetworkState.scala",
+    moduleDir / "src/main/scala/accel/OpenAccelNetwork.scala",
+    moduleDir / "src/main/scala/compute/array/MatMulEngine.scala",
+    moduleDir / "src/main/scala/compute/array/SystolicArray.scala",
+    moduleDir / "src/main/scala/compute/primitive/PerChannelRequantize.scala",
+    moduleDir / "src/main/scala/memory/ParameterStore.scala",
+    moduleDir / "src/main/scala/memory/local/MatrixAddressGenerator.scala",
+    moduleDir / "src/main/scala/memory/local/TensorArena.scala",
+    moduleDir / "src/main/scala/memory/local/TensorCoordinateDecoder.scala",
+    moduleDir / "src/main/scala/memory/local/SpatialWindowAddressGenerator.scala",
+    moduleDir / "src/main/scala/memory/local/ReductionAddressGenerator.scala",
+    moduleDir / "src/main/scala/memory/local/TensorTransformAddressGenerator.scala",
+    moduleDir / "src/main/scala/memory/local/BroadcastAddressGenerator.scala",
+    moduleDir / "src/main/scala/operators/activation/ActivationNode.scala",
+    moduleDir / "src/main/scala/operators/cnn/ConvNode.scala",
+    moduleDir / "src/main/scala/operators/cnn/DepthwiseChannelEngine.scala",
+    moduleDir / "src/main/scala/operators/cnn/LinearNode.scala",
+    moduleDir / "src/main/scala/operators/cnn/PoolNode.scala",
+    moduleDir / "src/main/scala/operators/matrix/MatMulNode.scala",
+    moduleDir / "src/main/scala/operators/normalization/NormalizationNode.scala",
+    moduleDir / "src/main/scala/operators/normalization/SoftmaxNode.scala",
+    moduleDir / "src/main/scala/operators/reduction/ArgMax.scala",
+    moduleDir / "src/main/scala/operators/reduction/ReductionNode.scala",
+    moduleDir / "src/main/scala/operators/tensor/TensorNode.scala",
+    moduleDir / "src/main/scala/operators/transformer/EmbeddingNode.scala",
+    moduleDir / "src/main/scala/operators/transformer/GatherNode.scala",
+    moduleDir / "src/main/scala/operators/transformer/RotaryNode.scala",
+  )
 }
 
 object spinalTest extends SbtModule {

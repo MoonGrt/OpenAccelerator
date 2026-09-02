@@ -24,8 +24,16 @@ private[accel] final case class ParameterDescriptor(
     base: Int,
     count: Int,
     byteWidth: Int,
-    signed: Boolean
+    signed: Boolean,
+    encoding: Int
 )
+
+private[accel] object ParameterEncoding {
+  val Dense = 0
+  val Int32 = 1
+  val Int4 = 2
+  val Sparse2of4 = 3
+}
 
 private[accel] final case class NodeDescriptor(
     opcode: Int,
@@ -38,6 +46,13 @@ private[accel] final case class NodeDescriptor(
     bias: Int,
     gamma: Int,
     beta: Int,
+    cosine: Int,
+    sine: Int,
+    vocabularySize: Int,
+    embeddingDim: Int,
+    gatherAxisDimension: Int,
+    gatherInnerSize: Int,
+    gatherIndexCount: Int,
     value: Int,
     multiplier: Int,
     shift: Int,
@@ -61,6 +76,10 @@ private[accel] final case class NodeDescriptor(
     scaleH: Int,
     scaleW: Int,
     requantShift: Int,
+    requantChannelMultiplier: Int,
+    requantChannelShift: Int,
+    requantChannelCount: Int,
+    requantChannelInner: Int,
     requantMultiplier: Int,
     requantRightShift: Int,
     requantDivisor: Int
@@ -74,13 +93,20 @@ private[accel] final case class NetworkIr(
     scoreCount: Int,
     arenaWords: Int,
     parameterElements: Int,
+    matrixWeightWidth: Int,
+    matrixSparse2of4: Boolean,
     outputTensor: Int,
     gelu: Vector[Int],
     softmax: Vector[Int],
     sigmoid: Vector[Int],
     tanh: Vector[Int],
     silu: Vector[Int]
-)
+) {
+  private val parametersByBase = parameters.map(parameter => parameter.base -> parameter).toMap
+
+  def parameterEncodingAt(base: Int): Int =
+    parametersByBase.get(base).map(_.encoding).getOrElse(ParameterEncoding.Dense)
+}
 
 private[accel] object NetworkIr {
   private def integer(value: Value): Int = value.num.toInt
@@ -136,27 +162,48 @@ private[accel] object NetworkIr {
         integer(parameter("element_offset")),
         integer(parameter("count")),
         if (parameter("dtype").str == "int32-le") 4 else 1,
-        parameter("dtype").str != "uint8"
+        parameter("dtype").str != "uint8",
+        integer(parameter("encoding"))
       )
     }
     // Bind parameter tensor IDs to physical parameter-memory bases at elaboration time.
     val nodes = root("nodes").arr.map { node =>
       val inputs = node("inputs").arr
+      val input0 = integer(inputs(0))
+      val input1 = if (inputs.size > 1) integer(inputs(1)) else -1
+      val axis = attribute(node, "axis", -1)
+      val gather = node("op").str == "gather"
+      val gatherAxisDimension = if (gather) tensors(input0).shape(axis) else 0
+      val gatherInnerSize = if (gather) tensors(input0).shape.drop(axis + 1).product else 0
+      val gatherIndexCount = if (gather) tensors(input1).elements else 0
+      val output = integer(node("output"))
+      val requantAxis = requant(node, "axis", -1)
+      val requantChannelCount =
+        if (requantAxis >= 0) tensors(output).shape(requantAxis) else 0
+      val requantChannelInner =
+        if (requantAxis >= 0) tensors(output).shape.drop(requantAxis + 1).product else 1
       val padding = attributeArray(node, "padding", Vector(0, 0, 0, 0)).padTo(4, 0)
       val permutation = attributeArray(node, "order", Vector(0, 1, 2, 3)).padTo(4, 0)
       val starts = attributeArray(node, "starts", Vector(0, 0, 0, 0)).padTo(4, 0)
       val steps = attributeArray(node, "steps", Vector(1, 1, 1, 1)).padTo(4, 1)
       NodeDescriptor(
         integer(node("opcode")),
-        integer(inputs(0)),
-        if (inputs.size > 1) integer(inputs(1)) else -1,
-        integer(node("output")),
+        input0,
+        input1,
+        output,
         node.obj.get("attrs").flatMap(_.obj.get("transpose_a")).exists(_.bool),
         node.obj.get("attrs").flatMap(_.obj.get("transpose_b")).exists(_.bool),
         binding(node, "weight"),
         binding(node, "bias"),
         binding(node, "gamma"),
         binding(node, "beta"),
+        binding(node, "cosine"),
+        binding(node, "sine"),
+        attribute(node, "vocab_size"),
+        attribute(node, "embedding_dim"),
+        gatherAxisDimension,
+        gatherInnerSize,
+        gatherIndexCount,
         binding(node, "value"),
         binding(node, "multiplier"),
         binding(node, "shift"),
@@ -173,13 +220,17 @@ private[accel] object NetworkIr {
         attribute(node, "groups", 1),
         attribute(node, "out_features"),
         attribute(node, "parameter", attribute(node, "output_scale")),
-        attribute(node, "axis", -1),
+        axis,
         permutation,
         starts,
         steps,
         pair(node, "scale", 0),
         pair(node, "scale", 1),
         parameterBases.getOrElse(requant(node, "shift"), -1),
+        parameterBases.getOrElse(requant(node, "multipliers"), -1),
+        parameterBases.getOrElse(requant(node, "shifts"), -1),
+        requantChannelCount,
+        requantChannelInner,
         requant(node, "multiplier", 0),
         requant(node, "right_shift", 0),
         requant(node, "divisor", 0)
@@ -196,6 +247,8 @@ private[accel] object NetworkIr {
       integer(root("score_count")),
       integer(root("activation_arena_words")),
       math.max(1, integer(root("parameter_elements"))),
+      integer(root("matrix_weight_width")),
+      root("matrix_sparse_2_of_4").bool,
       integer(root("output_tensor")),
       lut("gelu_q4_lut"),
       lut("softmax_q7_lut"),

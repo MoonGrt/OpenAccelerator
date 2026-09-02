@@ -1,18 +1,32 @@
 OPENACCEL_HOME ?= $(abspath ../../..)
 BACKEND ?= verilog
 TOOL ?= mill
+BUILD_JOBS := $(shell nproc)
+PARALLEL_SUBMAKE = $(if $(findstring jobserver,$(MAKEFLAGS)),,-j$(BUILD_JOBS))
 NETWORK_KIND ?= transformer
 NETWORK_MAPPING ?= generic
+NETWORK_CONV_MAC_LANES ?= 1
+NETWORK_DEPTHWISE_CHANNEL_LANES ?= 1
 BUILD := $(CURDIR)/build
+NETWORK_FILE ?= network.json
+FIXTURE_BUILD := $(BUILD)/$(basename $(notdir $(NETWORK_FILE)))
+PARAMS := $(FIXTURE_BUILD)/params
+INPUT := $(FIXTURE_BUILD)/inputs.i8
+EXPECTED := $(FIXTURE_BUILD)/expected.bin
+ACTUAL := $(FIXTURE_BUILD)/actual-$(BACKEND)-$(TOOL)-$(NETWORK_KIND)-$(NETWORK_MAPPING).bin
+METRICS := $(FIXTURE_BUILD)/metrics-$(BACKEND)-$(TOOL)-$(NETWORK_KIND)-$(NETWORK_MAPPING).json
 
 run:
-	python3 prepare.py
-	$(MAKE) -C $(OPENACCEL_HOME)/sw BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=n \
-	  NETWORK=$(CURDIR)/network.json PARAMS=$(BUILD)/params \
+	python3 prepare.py --network $(NETWORK_FILE) --output $(FIXTURE_BUILD)
+	$(MAKE) $(PARALLEL_SUBMAKE) -C $(OPENACCEL_HOME)/sw BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=n \
+	  NETWORK=$(CURDIR)/$(NETWORK_FILE) PARAMS=$(PARAMS) \
 	  NETWORK_KIND=$(NETWORK_KIND) NETWORK_MAPPING=$(NETWORK_MAPPING) \
+	  NETWORK_CONV_MAC_LANES=$(NETWORK_CONV_MAC_LANES) \
+	  NETWORK_DEPTHWISE_CHANNEL_LANES=$(NETWORK_DEPTHWISE_CHANNEL_LANES) \
 	  NETWORK_ARRAY_M=2 NETWORK_ARRAY_N=2 NETWORK_ARRAY_MAX_K=4 \
-	  INPUT=$(BUILD)/inputs.i8 OUTPUT=$(BUILD)/actual.bin run
-	python3 $(OPENACCEL_HOME)/sw/framework/compare.py $(BUILD)/expected.bin $(BUILD)/actual.bin
+	  INPUT=$(INPUT) OUTPUT=$(ACTUAL) EXTRA_RUN_ARGS="--metrics $(METRICS)" run
+	python3 $(OPENACCEL_HOME)/sw/framework/compare.py $(EXPECTED) $(ACTUAL)
+	python3 check_metrics.py --network $(NETWORK_FILE) --metrics $(METRICS)
 
 clean:
 	rm -rf build __pycache__
