@@ -1,0 +1,828 @@
+{
+  "input": {
+    "batch": 1,
+    "dtype": "int8",
+    "frac_bits": 7,
+    "layout": "CHW",
+    "shape": [
+      1,
+      28,
+      28
+    ],
+    "tensor": "input"
+  },
+  "name": "MobileNetBlock",
+  "nodes": [
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 8,
+        "padding": [
+          1,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "input"
+      ],
+      "name": "stem",
+      "op": "conv2d",
+      "output": "stem",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        8,
+        28,
+        28
+      ],
+      "parameters": {
+        "bias": 1,
+        "weight": 0
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 2
+      }
+    },
+    {
+      "attrs": {
+        "source_epsilon": 1e-05
+      },
+      "inputs": [
+        "stem"
+      ],
+      "name": "stem_norm",
+      "op": "batch_norm2d",
+      "output": "stem_norm",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        8,
+        28,
+        28
+      ],
+      "parameters": {
+        "bias": 4,
+        "multiplier": 3,
+        "shift": 5
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 96
+      },
+      "inputs": [
+        "stem_norm"
+      ],
+      "name": "stem_relu",
+      "op": "relu6",
+      "output": "stem_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        8,
+        28,
+        28
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 8,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 8,
+        "padding": [
+          1,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "stem_relu"
+      ],
+      "name": "block1_depthwise",
+      "op": "depthwise_conv2d",
+      "output": "block1_depthwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        8,
+        28,
+        28
+      ],
+      "parameters": {
+        "bias": 7,
+        "weight": 6
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 8
+      }
+    },
+    {
+      "attrs": {
+        "source_epsilon": 1e-05
+      },
+      "inputs": [
+        "block1_depthwise"
+      ],
+      "name": "block1_depthwise_norm",
+      "op": "batch_norm2d",
+      "output": "block1_depthwise_norm",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        8,
+        28,
+        28
+      ],
+      "parameters": {
+        "bias": 10,
+        "multiplier": 9,
+        "shift": 11
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 96
+      },
+      "inputs": [
+        "block1_depthwise_norm"
+      ],
+      "name": "block1_depthwise_relu",
+      "op": "relu6",
+      "output": "block1_depthwise_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        8,
+        28,
+        28
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 16,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "block1_depthwise_relu"
+      ],
+      "name": "block1_pointwise",
+      "op": "pointwise_conv2d",
+      "output": "block1_pointwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        28,
+        28
+      ],
+      "parameters": {
+        "bias": 13,
+        "weight": 12
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 14
+      }
+    },
+    {
+      "attrs": {
+        "source_epsilon": 1e-05
+      },
+      "inputs": [
+        "block1_pointwise"
+      ],
+      "name": "block1_pointwise_norm",
+      "op": "batch_norm2d",
+      "output": "block1_pointwise_norm",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        28,
+        28
+      ],
+      "parameters": {
+        "bias": 16,
+        "multiplier": 15,
+        "shift": 17
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 96
+      },
+      "inputs": [
+        "block1_pointwise_norm"
+      ],
+      "name": "block1_pointwise_relu",
+      "op": "relu6",
+      "output": "block1_pointwise_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        28,
+        28
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "block1_pointwise_relu"
+      ],
+      "name": "pool1",
+      "op": "max_pool2d",
+      "output": "pool1",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        14,
+        14
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 16,
+        "kernel": [
+          3,
+          3
+        ],
+        "out_channels": 16,
+        "padding": [
+          1,
+          1
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "pool1"
+      ],
+      "name": "block2_depthwise",
+      "op": "depthwise_conv2d",
+      "output": "block2_depthwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        14,
+        14
+      ],
+      "parameters": {
+        "bias": 19,
+        "weight": 18
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 20
+      }
+    },
+    {
+      "attrs": {
+        "source_epsilon": 1e-05
+      },
+      "inputs": [
+        "block2_depthwise"
+      ],
+      "name": "block2_depthwise_norm",
+      "op": "batch_norm2d",
+      "output": "block2_depthwise_norm",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        14,
+        14
+      ],
+      "parameters": {
+        "bias": 22,
+        "multiplier": 21,
+        "shift": 23
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 96
+      },
+      "inputs": [
+        "block2_depthwise_norm"
+      ],
+      "name": "block2_depthwise_relu",
+      "op": "relu6",
+      "output": "block2_depthwise_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        16,
+        14,
+        14
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "groups": 1,
+        "kernel": [
+          1,
+          1
+        ],
+        "out_channels": 24,
+        "padding": [
+          0,
+          0
+        ],
+        "stride": [
+          1,
+          1
+        ]
+      },
+      "inputs": [
+        "block2_depthwise_relu"
+      ],
+      "name": "block2_pointwise",
+      "op": "pointwise_conv2d",
+      "output": "block2_pointwise",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        14,
+        14
+      ],
+      "parameters": {
+        "bias": 25,
+        "weight": 24
+      },
+      "requantize": {
+        "round": "nearest_away",
+        "shift": 26
+      }
+    },
+    {
+      "attrs": {
+        "source_epsilon": 1e-05
+      },
+      "inputs": [
+        "block2_pointwise"
+      ],
+      "name": "block2_pointwise_norm",
+      "op": "batch_norm2d",
+      "output": "block2_pointwise_norm",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        14,
+        14
+      ],
+      "parameters": {
+        "bias": 28,
+        "multiplier": 27,
+        "shift": 29
+      }
+    },
+    {
+      "attrs": {
+        "parameter": 96
+      },
+      "inputs": [
+        "block2_pointwise_norm"
+      ],
+      "name": "block2_pointwise_relu",
+      "op": "relu6",
+      "output": "block2_pointwise_relu",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        14,
+        14
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "kernel": [
+          2,
+          2
+        ],
+        "stride": [
+          2,
+          2
+        ]
+      },
+      "inputs": [
+        "block2_pointwise_relu"
+      ],
+      "name": "pool2",
+      "op": "max_pool2d",
+      "output": "pool2",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        24,
+        7,
+        7
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {},
+      "inputs": [
+        "pool2"
+      ],
+      "name": "flatten",
+      "op": "flatten",
+      "output": "flatten",
+      "output_dtype": "int8",
+      "output_frac_bits": 4,
+      "output_shape": [
+        1176
+      ],
+      "parameters": {}
+    },
+    {
+      "attrs": {
+        "out_features": 10
+      },
+      "inputs": [
+        "flatten"
+      ],
+      "name": "classifier",
+      "op": "linear",
+      "output": "classifier",
+      "output_dtype": "int32",
+      "output_shape": [
+        10
+      ],
+      "parameters": {
+        "bias": 31,
+        "weight": 30
+      }
+    }
+  ],
+  "output": {
+    "classes": 10,
+    "dtype": "int32",
+    "emit_argmax": true,
+    "shape": [
+      10
+    ],
+    "tensor": "classifier"
+  },
+  "parameter_tensors": [
+    {
+      "count": 72,
+      "dtype": "int8",
+      "id": 0,
+      "name": "stem.weight",
+      "shape": [
+        8,
+        1,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "stem.bias",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "stem.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 3,
+      "name": "stem_norm.integer_multiplier",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "stem_norm.integer_bias",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "stem_norm.integer_shift",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 72,
+      "dtype": "int8",
+      "id": 6,
+      "name": "block1.depthwise.weight",
+      "shape": [
+        8,
+        1,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "block1.depthwise.bias",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "block1.depthwise.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 9,
+      "name": "block1.depthwise_norm.integer_multiplier",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "block1.depthwise_norm.integer_bias",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 8,
+      "dtype": "uint8",
+      "id": 11,
+      "name": "block1.depthwise_norm.integer_shift",
+      "shape": [
+        8
+      ]
+    },
+    {
+      "count": 128,
+      "dtype": "int8",
+      "id": 12,
+      "name": "block1.pointwise.weight",
+      "shape": [
+        16,
+        8,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 13,
+      "name": "block1.pointwise.bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 14,
+      "name": "block1.pointwise.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 15,
+      "name": "block1.pointwise_norm.integer_multiplier",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 16,
+      "name": "block1.pointwise_norm.integer_bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "uint8",
+      "id": 17,
+      "name": "block1.pointwise_norm.integer_shift",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 144,
+      "dtype": "int8",
+      "id": 18,
+      "name": "block2.depthwise.weight",
+      "shape": [
+        16,
+        1,
+        3,
+        3
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 19,
+      "name": "block2.depthwise.bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 20,
+      "name": "block2.depthwise.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 21,
+      "name": "block2.depthwise_norm.integer_multiplier",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 22,
+      "name": "block2.depthwise_norm.integer_bias",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 16,
+      "dtype": "uint8",
+      "id": 23,
+      "name": "block2.depthwise_norm.integer_shift",
+      "shape": [
+        16
+      ]
+    },
+    {
+      "count": 384,
+      "dtype": "int8",
+      "id": 24,
+      "name": "block2.pointwise.weight",
+      "shape": [
+        24,
+        16,
+        1,
+        1
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "int32-le",
+      "id": 25,
+      "name": "block2.pointwise.bias",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 1,
+      "dtype": "uint8",
+      "id": 26,
+      "name": "block2.pointwise.shift",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "int32-le",
+      "id": 27,
+      "name": "block2.pointwise_norm.integer_multiplier",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "int32-le",
+      "id": 28,
+      "name": "block2.pointwise_norm.integer_bias",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 24,
+      "dtype": "uint8",
+      "id": 29,
+      "name": "block2.pointwise_norm.integer_shift",
+      "shape": [
+        24
+      ]
+    },
+    {
+      "count": 11760,
+      "dtype": "int8",
+      "id": 30,
+      "name": "classifier.weight",
+      "shape": [
+        10,
+        1176
+      ]
+    },
+    {
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 31,
+      "name": "classifier.bias",
+      "shape": [
+        10
+      ]
+    }
+  ],
+  "parameters": {
+    "file": "params/parameters.bin",
+    "manifest": "params/manifest.json"
+  },
+  "schema_version": 2
+}

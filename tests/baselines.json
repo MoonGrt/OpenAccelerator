@@ -1,0 +1,68 @@
+{
+  "models": {
+    "DepthwiseCNN": {
+      "dataset": "MNIST",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "69878fa57386a1ec298af8bcadb5d94656ae25df81e7dbe8d058ffe249a465d1",
+      "input_bytes": 7840,
+      "inputs_sha256": "c5301a1333635b74e3cd92a111ae8dc9ef9cdfa667c6f119cacbe89254bca4ae",
+      "network_sha256": "c0a2956730420fb352d1359232675923482fd97d5df747b7814ea84bcaf7b1f0",
+      "parameters_sha256": "3eaf332e48a741926170f674d829f8340d1468f48586e38d7c4598791434388d"
+    },
+    "HybridTransformer": {
+      "dataset": "CIFAR10",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "209c029c926dd6de1b41a32b6f5461eaa0cb1416920e6537d02120821379fcdb",
+      "input_bytes": 30720,
+      "inputs_sha256": "2508b0603ebad0628e314c45a880c5a466d1b7d40b726e47b91e368bc9ebaf20",
+      "network_sha256": "f9590e07e080c1b964e9fe5fbca39d014defbf219d1b96ae6164e4b4c3e4c377",
+      "parameters_sha256": "3bb87bba47bb1112fd7463b20d64a9cd7bb7d128a740482ee76228751eb66699"
+    },
+    "LeNet5": {
+      "dataset": "MNIST",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "9cecba7f8ff1797d20fac357f1bec2d5e968d56c90834453753050b39d81b386",
+      "input_bytes": 7840,
+      "inputs_sha256": "c5301a1333635b74e3cd92a111ae8dc9ef9cdfa667c6f119cacbe89254bca4ae",
+      "network_sha256": "ca00b00263942f5978418311b0d39eca687ff65a60fc4f3d4b371cbf34d030c3",
+      "parameters_sha256": "47c5a6f67c058b2e280cb9531fcac5236bc94dbd28d81426c82843176b4dad20"
+    },
+    "MobileNetBlock": {
+      "dataset": "MNIST",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "febb6ec2405ec0f0b8e34b06a27a68665b774ed00c0c2ae62fc397084d3b5c48",
+      "input_bytes": 7840,
+      "inputs_sha256": "c5301a1333635b74e3cd92a111ae8dc9ef9cdfa667c6f119cacbe89254bca4ae",
+      "network_sha256": "937188674f7a7e6773165d08f16d4fba44c9d6fbd56383cbdd20a693de584421",
+      "parameters_sha256": "1ce2f6269bb1657b3f0ac9ec0e536a878482245ee03ed95bac977d56993aaf66"
+    },
+    "ResidualCNN": {
+      "dataset": "MNIST",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "10c96cfaab8c4bd85d17d55064855a27a2108fdf597ff7a16ddbaf07519317c2",
+      "input_bytes": 7840,
+      "inputs_sha256": "c5301a1333635b74e3cd92a111ae8dc9ef9cdfa667c6f119cacbe89254bca4ae",
+      "network_sha256": "6214e610cbe173655e8c1e16f5555e673a06afe483bc5da9d55e4022866395ac",
+      "parameters_sha256": "d25cb4c49dcb7dafb1f68fa1a34b7fcb2842b3deba103cd76508766187f8cfd3"
+    },
+    "SqueezeNet": {
+      "dataset": "CIFAR10",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "c42cfa3af1a1c0fd72145d6d28f569082909289508a86e07b6e9ef3fa4dc02d5",
+      "input_bytes": 30720,
+      "inputs_sha256": "2508b0603ebad0628e314c45a880c5a466d1b7d40b726e47b91e368bc9ebaf20",
+      "network_sha256": "1cf208231dad85e25ebd7a5acfc15af65bf25109bff682858a2b8ccc66c68678",
+      "parameters_sha256": "5c985c3d10bf1482bf173e2b940a13a150ffb75d860a723dbe82faeb0b94e6bc"
+    },
+    "TinyTransformer": {
+      "dataset": "MNIST",
+      "expected_bytes": 452,
+      "expected_oao1_sha256": "3580ae0185c3eb4100101ce5dc6eac18592a266360585517220abb88cef092ed",
+      "input_bytes": 7840,
+      "inputs_sha256": "c5301a1333635b74e3cd92a111ae8dc9ef9cdfa667c6f119cacbe89254bca4ae",
+      "network_sha256": "bdcb26d835331581565360b86cfd634d4703c08f7630c1af6f101163affa5d73",
+      "parameters_sha256": "97cd6c25fdc7c936698fcb1b1c57cd0bbcf3ea2a5bfc15f1cbb2ff76673678bc"
+    }
+  },
+  "schema_version": 1
+}

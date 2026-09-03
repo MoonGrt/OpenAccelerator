@@ -1,0 +1,203 @@
+{
+  "architecture": "ResidualCNN",
+  "artifact_schema": 2,
+  "byte_size": 33952,
+  "file": "parameters.bin",
+  "float_test_accuracy": 0.9859,
+  "int8_test_accuracy": 0.9857,
+  "network_sha256": "6214e610cbe173655e8c1e16f5555e673a06afe483bc5da9d55e4022866395ac",
+  "quantization": {
+    "activation_fraction_bits": 4,
+    "input_fraction_bits": 7,
+    "layer_norm_gamma_fraction_bits": 6,
+    "round": "nearest_away",
+    "softmax": "q0.7-exp-lut"
+  },
+  "schema_version": 2,
+  "seed": 2026,
+  "sha256": {
+    "float_model.npz": "bda8faf53c186e65a13280bc237890544210c8aa9d005f44b710ce4f3e6aae9c",
+    "parameters.bin": "d25cb4c49dcb7dafb1f68fa1a34b7fcb2842b3deba103cd76508766187f8cfd3"
+  },
+  "tensors": [
+    {
+      "byte_size": 72,
+      "count": 72,
+      "dtype": "int8",
+      "id": 0,
+      "name": "stem.weight",
+      "offset_bytes": 0,
+      "shape": [
+        8,
+        1,
+        3,
+        3
+      ]
+    },
+    {
+      "byte_size": 32,
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 1,
+      "name": "stem.bias",
+      "offset_bytes": 72,
+      "shape": [
+        8
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 2,
+      "name": "stem.shift",
+      "offset_bytes": 104,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 576,
+      "count": 576,
+      "dtype": "int8",
+      "id": 3,
+      "name": "residual.conv1.weight",
+      "offset_bytes": 108,
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    {
+      "byte_size": 32,
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 4,
+      "name": "residual.conv1.bias",
+      "offset_bytes": 684,
+      "shape": [
+        8
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 5,
+      "name": "residual.conv1.shift",
+      "offset_bytes": 716,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 576,
+      "count": 576,
+      "dtype": "int8",
+      "id": 6,
+      "name": "residual.conv2.weight",
+      "offset_bytes": 720,
+      "shape": [
+        8,
+        8,
+        3,
+        3
+      ]
+    },
+    {
+      "byte_size": 32,
+      "count": 8,
+      "dtype": "int32-le",
+      "id": 7,
+      "name": "residual.conv2.bias",
+      "offset_bytes": 1296,
+      "shape": [
+        8
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 8,
+      "name": "residual.conv2.shift",
+      "offset_bytes": 1328,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 1152,
+      "count": 1152,
+      "dtype": "int8",
+      "id": 9,
+      "name": "expand.weight",
+      "offset_bytes": 1332,
+      "shape": [
+        16,
+        8,
+        3,
+        3
+      ]
+    },
+    {
+      "byte_size": 64,
+      "count": 16,
+      "dtype": "int32-le",
+      "id": 10,
+      "name": "expand.bias",
+      "offset_bytes": 2484,
+      "shape": [
+        16
+      ]
+    },
+    {
+      "byte_size": 1,
+      "count": 1,
+      "dtype": "uint8",
+      "id": 11,
+      "name": "expand.shift",
+      "offset_bytes": 2548,
+      "shape": [
+        1
+      ]
+    },
+    {
+      "byte_size": 31360,
+      "count": 31360,
+      "dtype": "int8",
+      "id": 12,
+      "name": "classifier.weight",
+      "offset_bytes": 2552,
+      "shape": [
+        10,
+        3136
+      ]
+    },
+    {
+      "byte_size": 40,
+      "count": 10,
+      "dtype": "int32-le",
+      "id": 13,
+      "name": "classifier.bias",
+      "offset_bytes": 33912,
+      "shape": [
+        10
+      ]
+    }
+  ],
+  "test_indices": [
+    3,
+    2,
+    1,
+    18,
+    4,
+    8,
+    11,
+    0,
+    61,
+    7
+  ]
+}
