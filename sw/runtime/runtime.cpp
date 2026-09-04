@@ -6,7 +6,6 @@
 #include "verilated_vcd_c.h"
 #endif
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -161,6 +160,8 @@ struct oa_model {
   std::string error;
   bool loaded = false;
   uint64_t time = 0;
+  uint64_t clock_cycles = 0;
+  oa_runtime_metrics metrics{};
 #if VM_TRACE
   std::unique_ptr<VerilatedVcdC> wave;
 #endif
@@ -183,27 +184,66 @@ void evaluate(oa_model *model) {
 }
 
 void tick(oa_model *model) {
-  model->top->clk = 0;
-  evaluate(model);
   model->top->clk = 1;
   evaluate(model);
+  model->top->clk = 0;
+  evaluate(model);
+  ++model->clock_cycles;
 }
 
-bool send_parameter(oa_model *model, uint16_t id, uint32_t value) {
+uint32_t parameter_stream_word(const std::vector<uint8_t> &blob, size_t offset, size_t word_index,
+                               size_t width, unsigned encoding, size_t payload_bytes) {
+  size_t byte_offset = offset;
+  size_t bytes_per_word = width;
+  if (encoding == 2) {
+    // Eight consecutive signed-int4 values occupy one 32-bit stream word.
+    byte_offset += word_index * 4;
+    bytes_per_word = 4;
+  } else if (encoding == 3) {
+    // One canonical 2:4 group occupies value0, value1 and pattern bytes.
+    byte_offset += word_index * 3;
+    bytes_per_word = 3;
+  } else {
+    byte_offset += word_index * width;
+  }
+
+  uint32_t value = 0;
+  const size_t payload_end = offset + payload_bytes;
+  for (size_t byte = 0; byte < bytes_per_word && byte_offset + byte < payload_end; ++byte)
+    value |= uint32_t(blob[byte_offset + byte]) << (byte * 8);
+  return value;
+}
+
+bool send_parameter_tensor(oa_model *model, const std::vector<uint8_t> &blob, uint16_t id,
+                           size_t offset, size_t first_word, size_t word_count, size_t width,
+                           unsigned encoding, size_t payload_bytes) {
   model->top->param_id = id;
-  model->top->param_data = value;
   model->top->param_valid = 1;
-  for (unsigned timeout = 0; timeout < 100000; ++timeout) {
+  evaluate(model);
+  for (size_t index = 0; index < word_count; ++index) {
+    model->top->param_data =
+        parameter_stream_word(blob, offset, first_word + index, width, encoding, payload_bytes);
+    // Parameter stores may decode the ID and bank through combinational
+    // request logic. Settle the new payload before it is sampled.
     evaluate(model);
-    if (model->top->param_ready) {
+    bool sent = false;
+    for (unsigned timeout = 0; timeout < 100000; ++timeout) {
+      if (model->top->param_ready) {
+        tick(model);
+        sent = true;
+        break;
+      }
       tick(model);
-      model->top->param_valid = 0;
-      return true;
     }
-    tick(model);
+    if (!sent) {
+      model->top->param_valid = 0;
+      evaluate(model);
+      return false;
+    }
   }
   model->top->param_valid = 0;
-  return false;
+  evaluate(model);
+  return true;
 }
 
 bool json_string_after(const std::string &text, const std::string &key, size_t start,
@@ -233,8 +273,13 @@ extern "C" oa_status oa_model_create(oa_model **result, const char *wave_path) {
   *result = nullptr;
   std::unique_ptr<oa_model> model(new oa_model);
   model->top.reset(new VOpenAccelNetwork);
+  model->top->clk = 0;
+  model->top->reset = 0;
   model->top->enable = 0;
+  model->top->param_id = 0;
+  model->top->param_data = 0;
   model->top->param_valid = 0;
+  model->top->input_data = 0;
   model->top->input_valid = 0;
   model->top->score_ready = 0;
   model->top->class_ready = 0;
@@ -249,6 +294,7 @@ extern "C" oa_status oa_model_create(oa_model **result, const char *wave_path) {
   if (wave_path && wave_path[0])
     return fail(model.get(), OA_CONFIG_ERROR, "static library was built without waveform support");
 #endif
+  evaluate(model.get());
   *result = model.release();
   return OA_OK;
 }
@@ -265,6 +311,7 @@ extern "C" oa_status oa_model_reset(oa_model *model) {
   model->top->score_ready = 0;
   model->top->class_ready = 0;
   model->loaded = false;
+  model->metrics = {};
   model->error.clear();
   return OA_OK;
 }
@@ -301,6 +348,7 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
   if (digest(blob) != parameter_sha)
     return fail(model, OA_PARAMETER_ERROR, "SHA256 mismatch: parameters.bin");
   oa_model_reset(model);
+  const uint64_t parameter_start_cycle = model->clock_cycles;
   // An input presented before every parameter bank is complete must be
   // rejected without consuming or modifying it.
   model->top->enable = 1;
@@ -309,16 +357,17 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
   evaluate(model);
   if (model->top->input_ready) {
     model->top->input_valid = 0;
+    evaluate(model);
     return fail(model, OA_CONFIG_ERROR, "network accepted input before parameters were complete");
   }
   model->top->input_valid = 0;
+  evaluate(model);
   std::vector<size_t> offsets(OA_PARAM_TENSOR_COUNT);
-  size_t blob_end = 0, rounds = 0;
+  size_t blob_end = 0;
   for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id) {
     blob_end = (blob_end + 3u) & ~size_t(3u);
     offsets[id] = blob_end;
-    blob_end += OA_PARAM_COUNTS[id] * OA_PARAM_WIDTHS[id];
-    rounds = std::max(rounds, static_cast<size_t>(OA_PARAM_COUNTS[id]));
+    blob_end += OA_PARAM_BYTES[id];
   }
   if (blob_end > blob.size())
     return fail(model, OA_PARAMETER_ERROR,
@@ -326,24 +375,24 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
   for (size_t index = 0; index < blob.size(); ++index) {
     bool payload = false;
     for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id)
-      payload |=
-          index >= offsets[id] && index < offsets[id] + OA_PARAM_COUNTS[id] * OA_PARAM_WIDTHS[id];
+      payload |= index >= offsets[id] && index < offsets[id] + OA_PARAM_BYTES[id];
     if (!payload && blob[index] != 0)
       return fail(model, OA_PARAMETER_ERROR, "parameters.bin has non-zero alignment padding");
   }
-  // Interleave tensor IDs while preserving the implicit counter of each ID.
-  for (size_t index = 0; index < rounds; ++index) {
-    for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id)
-      if (index < OA_PARAM_COUNTS[id]) {
-        const size_t offset = offsets[id] + index * OA_PARAM_WIDTHS[id];
-        uint32_t value = blob[offset];
-        if (OA_PARAM_WIDTHS[id] == 4)
-          value |= uint32_t(blob[offset + 1]) << 8 | uint32_t(blob[offset + 2]) << 16 |
-                   uint32_t(blob[offset + 3]) << 24;
-        if (!send_parameter(model, static_cast<uint16_t>(id), value))
-          return fail(model, OA_TIMEOUT, "parameter tensor timeout");
-      }
-  }
+  // Send one storage word from every non-empty tensor first to retain coverage
+  // of the independent implicit counters and interleaved IDs. Packed int4 and
+  // 2:4 tensors remain compressed across the public 32-bit parameter stream.
+  for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id)
+    if (OA_PARAM_STREAM_WORDS[id] > 0 &&
+        !send_parameter_tensor(model, blob, static_cast<uint16_t>(id), offsets[id], 0, 1,
+                               OA_PARAM_WIDTHS[id], OA_PARAM_ENCODINGS[id], OA_PARAM_BYTES[id]))
+      return fail(model, OA_TIMEOUT, "parameter tensor timeout");
+  for (size_t id = 0; id < OA_PARAM_TENSOR_COUNT; ++id)
+    if (OA_PARAM_STREAM_WORDS[id] > 1 &&
+        !send_parameter_tensor(model, blob, static_cast<uint16_t>(id), offsets[id], 1,
+                               OA_PARAM_STREAM_WORDS[id] - 1, OA_PARAM_WIDTHS[id],
+                               OA_PARAM_ENCODINGS[id], OA_PARAM_BYTES[id]))
+      return fail(model, OA_TIMEOUT, "parameter tensor timeout");
   // Every tensor is exact-sized and an invalid ID must also be rejected.
   model->top->param_valid = 1;
   model->top->param_data = 0;
@@ -356,7 +405,9 @@ extern "C" oa_status oa_model_load(oa_model *model, const char *network_path,
     }
   }
   model->top->param_valid = 0;
+  evaluate(model);
   model->loaded = true;
+  model->metrics.parameter_load_cycles = model->clock_cycles - parameter_start_cycle;
   model->error.clear();
   return OA_OK;
 }
@@ -371,13 +422,19 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input, size_t
   if (input_count != OA_INPUT_COUNT || score_capacity < OA_SCORE_COUNT)
     return fail(model, OA_INVALID_ARGUMENT,
                 "input or score buffer size does not match the compiled network");
+  const uint64_t inference_start_cycle = model->clock_cycles;
   model->top->enable = 1;
+  model->top->input_valid = 1;
+  evaluate(model);
   for (size_t index = 0; index < input_count; ++index) {
     model->top->input_data = static_cast<uint8_t>(input[index]);
-    model->top->input_valid = 1;
+    // Settle payload-dependent combinational paths before the rising edge.
+    // Some backends route a stream write through an explicit bank request;
+    // without this evaluation Verilator can sample the previous element even
+    // though ready was already high.
+    evaluate(model);
     bool sent = false;
     for (unsigned timeout = 0; timeout < 100000; ++timeout) {
-      evaluate(model);
       if (model->top->input_ready) {
         tick(model);
         sent = true;
@@ -391,17 +448,25 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input, size_t
     }
   }
   model->top->input_valid = 0;
+  evaluate(model);
   size_t received = 0;
   bool stalled = false;
+  bool score_released = false;
+  unsigned score_stall_cycles = 0;
   uint16_t stalled_index = 0;
   int32_t stalled_data = 0;
+  model->top->score_ready = 0;
+  evaluate(model);
   for (size_t cycle = 0; cycle < OA_INFER_TIMEOUT_CYCLES && received < OA_SCORE_COUNT; ++cycle) {
-    model->top->score_ready = (cycle & 3u) != 1u;
-    evaluate(model);
     if (stalled && (!model->top->score_valid || model->top->score_index != stalled_index ||
                     static_cast<int32_t>(model->top->score_data) != stalled_data))
       return fail(model, OA_CONFIG_ERROR, "score payload changed while backpressured");
-    stalled = model->top->score_valid && !model->top->score_ready;
+    if (model->top->score_valid && !score_released && ++score_stall_cycles == 3) {
+      model->top->score_ready = 1;
+      evaluate(model);
+      score_released = true;
+    }
+    stalled = model->top->score_valid && !score_released;
     if (stalled) {
       stalled_index = model->top->score_index;
       stalled_data = static_cast<int32_t>(model->top->score_data);
@@ -420,11 +485,14 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input, size_t
     return fail(model, OA_TIMEOUT, "score stream timeout");
   model->top->class_ready = 0;
   bool class_stalled = false;
+  unsigned class_stall_cycles = 0;
   uint16_t stalled_class = 0;
+  evaluate(model);
   for (unsigned timeout = 0; timeout < 10000; ++timeout) {
-    if (timeout == 3)
+    if (model->top->class_valid && ++class_stall_cycles == 3) {
       model->top->class_ready = 1;
-    evaluate(model);
+      evaluate(model);
+    }
     if (class_stalled && (!model->top->class_valid || model->top->class_data != stalled_class))
       return fail(model, OA_CONFIG_ERROR, "class payload changed while backpressured");
     class_stalled = model->top->class_valid && !model->top->class_ready;
@@ -434,6 +502,9 @@ extern "C" oa_status oa_model_infer(oa_model *model, const int8_t *input, size_t
       *predicted_class = model->top->class_data;
       tick(model);
       model->top->class_ready = 0;
+      model->metrics.last_inference_cycles = model->clock_cycles - inference_start_cycle;
+      model->metrics.total_inference_cycles += model->metrics.last_inference_cycles;
+      ++model->metrics.completed_inferences;
       model->error.clear();
       return OA_OK;
     }
@@ -457,6 +528,13 @@ extern "C" void oa_model_destroy(oa_model *model) {
 
 extern "C" const char *oa_model_error(const oa_model *model) {
   return model ? model->error.c_str() : "invalid model";
+}
+
+extern "C" oa_status oa_model_metrics(const oa_model *model, oa_runtime_metrics *metrics) {
+  if (!model || !metrics)
+    return OA_INVALID_ARGUMENT;
+  *metrics = model->metrics;
+  return OA_OK;
 }
 
 extern "C" size_t oa_model_input_count(void) { return OA_INPUT_COUNT; }

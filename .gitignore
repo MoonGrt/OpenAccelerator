@@ -2,6 +2,7 @@
 .metals
 .vscode
 out
+tmp
 target
 .config
 .config.old

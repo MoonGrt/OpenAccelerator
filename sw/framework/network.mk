@@ -3,6 +3,8 @@ OPENACCEL_HOME ?= $(abspath ../../..)
 -include $(OPENACCEL_HOME)/.config
 
 PYTHON ?= python3
+BUILD_JOBS := $(shell nproc)
+PARALLEL_SUBMAKE = $(if $(findstring jobserver,$(MAKEFLAGS)),,-j$(BUILD_JOBS))
 BACKEND ?= auto
 TOOL ?= $(if $(CONFIG_SBT),sbt,mill)
 WAVE ?= $(CONFIG_WAVE)
@@ -16,13 +18,19 @@ DATA_ROOT := $(OPENACCEL_HOME)/tests/data/$(DATASET)
 BUILD := $(MODEL_DIR)/build
 INPUT := $(BUILD)/inputs.i8
 EXPECTED := $(BUILD)/expected.bin
+MODEL_WAVE_FILE := $(BUILD)/OpenAccelNetwork.vcd
 RUN_KEY := $(BACKEND)-$(TOOL)-$(NETWORK_MAPPING)-$(if $(filter y,$(WAVE)),trace,notrace)
 ACTUAL := $(BUILD)/actual-$(RUN_KEY).bin
-WAVE_FILE := $(if $(filter y,$(WAVE)),$(BUILD)/OpenAccelNetwork.vcd,)
+WAVE_FILE := $(if $(filter y,$(WAVE)),$(MODEL_WAVE_FILE),)
+GTKWAVE ?= gtkwave
 PARAMETER_FILES := params/float_model.npz params/parameters.bin params/manifest.json
 NETWORK_ARRAY_M ?= $(if $(CONFIG_NETWORK_ARRAY_M),$(CONFIG_NETWORK_ARRAY_M),4)
 NETWORK_ARRAY_N ?= $(if $(CONFIG_NETWORK_ARRAY_N),$(CONFIG_NETWORK_ARRAY_N),4)
 NETWORK_ARRAY_MAX_K ?= $(if $(CONFIG_NETWORK_ARRAY_MAX_K),$(CONFIG_NETWORK_ARRAY_MAX_K),32)
+NETWORK_CONV_MAC_LANES ?= $(if $(CONFIG_NETWORK_CONV_MAC_LANES),$(CONFIG_NETWORK_CONV_MAC_LANES),1)
+NETWORK_DEPTHWISE_CHANNEL_LANES ?= $(if $(CONFIG_NETWORK_DEPTHWISE_CHANNEL_LANES),$(CONFIG_NETWORK_DEPTHWISE_CHANNEL_LANES),1)
+NETWORK_ACTIVATION_BANKS ?= $(if $(CONFIG_NETWORK_ACTIVATION_BANKS),$(CONFIG_NETWORK_ACTIVATION_BANKS),4)
+NETWORK_PARAMETER_BANKS ?= $(if $(CONFIG_NETWORK_PARAMETER_BANKS),$(CONFIG_NETWORK_PARAMETER_BANKS),4)
 TRAIN_EPOCHS ?= 20
 
 ifeq ($(DATASET),MNIST)
@@ -37,7 +45,11 @@ RUNTIME_ARGS := BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=$(WAVE) \
   NETWORK_KIND=$(NETWORK_KIND) NETWORK_MAPPING=$(NETWORK_MAPPING) \
   NETWORK=$(NETWORK) PARAMS=$(PARAMS) \
   NETWORK_ARRAY_M=$(NETWORK_ARRAY_M) NETWORK_ARRAY_N=$(NETWORK_ARRAY_N) \
-  NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K)
+  NETWORK_ARRAY_MAX_K=$(NETWORK_ARRAY_MAX_K) \
+  NETWORK_CONV_MAC_LANES=$(NETWORK_CONV_MAC_LANES) \
+  NETWORK_DEPTHWISE_CHANNEL_LANES=$(NETWORK_DEPTHWISE_CHANNEL_LANES) \
+  NETWORK_ACTIVATION_BANKS=$(NETWORK_ACTIVATION_BANKS) \
+  NETWORK_PARAMETER_BANKS=$(NETWORK_PARAMETER_BANKS) BUILD_JOBS=$(BUILD_JOBS)
 PREPARE_SOURCES := $(OPENACCEL_HOME)/sw/framework/prepare.py \
   $(OPENACCEL_HOME)/sw/framework/fixed.py network.json \
   $(wildcard $(PARAMETER_FILES)) $(DATA_FILES)
@@ -52,7 +64,6 @@ preflight:
 	@for file in $(DATA_FILES); do \
 	  test -s "$$file" || { echo "missing shared $(DATASET) data: $$file" >&2; exit 2; }; \
 	done
-	$(PYTHON) $(OPENACCEL_HOME)/sw/runtime/config.py $(NETWORK) --params $(PARAMS)
 
 $(INPUT) $(EXPECTED): $(PREPARE_SOURCES) | preflight
 	@mkdir -p $(BUILD)
@@ -60,19 +71,26 @@ $(INPUT) $(EXPECTED): $(PREPARE_SOURCES) | preflight
 	  --network $(NETWORK) --params $(PARAMS) --data $(DATA_ROOT) --dataset $(DATASET) \
 	  --input $(INPUT) --expected $(EXPECTED)
 
+prepare: preflight $(INPUT) $(EXPECTED)
+
 rtl: preflight
-	$(MAKE) -C $(OPENACCEL_HOME)/sw $(RUNTIME_ARGS) rtl
+	$(MAKE) $(PARALLEL_SUBMAKE) -C $(OPENACCEL_HOME)/sw $(RUNTIME_ARGS) rtl
 
 build: preflight
-	$(MAKE) -C $(OPENACCEL_HOME)/sw $(RUNTIME_ARGS) build
+	$(MAKE) $(PARALLEL_SUBMAKE) -C $(OPENACCEL_HOME)/sw $(RUNTIME_ARGS) build
 
 run: preflight $(INPUT) $(EXPECTED)
-	$(MAKE) -C $(OPENACCEL_HOME)/sw $(RUNTIME_ARGS) \
+	$(MAKE) $(PARALLEL_SUBMAKE) -C $(OPENACCEL_HOME)/sw $(RUNTIME_ARGS) \
 	  INPUT=$(INPUT) OUTPUT=$(ACTUAL) WAVE_FILE=$(WAVE_FILE) run
 	$(PYTHON) $(OPENACCEL_HOME)/sw/framework/compare.py $(EXPECTED) $(ACTUAL)
 
 wave:
-	$(MAKE) run WAVE=y BACKEND=$(BACKEND) TOOL=$(TOOL)
+	@test -s $(MODEL_WAVE_FILE) || { \
+	  echo "Waveform not found: $(MODEL_WAVE_FILE)" >&2; \
+	  echo "Run 'make run BACKEND=$(BACKEND) TOOL=$(TOOL) WAVE=y' first." >&2; \
+	  exit 2; \
+	}
+	$(GTKWAVE) $(MODEL_WAVE_FILE) >/dev/null 2>&1 &
 
 train:
 	$(PYTHON) $(OPENACCEL_HOME)/sw/framework/train.py \
@@ -107,4 +125,4 @@ clean:
 clean-all: clean
 	rm -rf .pytest_cache
 
-.PHONY: preflight rtl build run wave train config check-config export qat verify clean clean-all
+.PHONY: preflight prepare rtl build run wave train config check-config export qat verify clean clean-all

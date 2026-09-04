@@ -18,12 +18,19 @@ jobs:
       - run: python3 tests/data/download.py all
       - run: python3 tests/unit/compiler/compiler_test.py
       - run: python3 tests/unit/transformer_ops/transformer_ops_test.py
+      - run: python3 scripts/check_model_baselines.py
       - run: ruff check sw tests scripts
       - run: python3 scripts/check_markdown_links.py
       - run: python3 scripts/check_backend_isolation.py
       - run: make components BACKEND=verilog TOOL=mill WAVE=n
       - run: make -C tests/unit component-network BACKEND=verilog TOOL=mill
       - run: make networks BACKEND=verilog TOOL=mill WAVE=n
+      - run: make cache-check MODEL=LeNet5 BACKEND=verilog TOOL=mill
+      - run: make benchmark MODEL=LeNet5 BACKEND=verilog TOOL=mill NETWORK_MAPPING=structural
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openaccel-verilog-benchmark
+          path: tests/cnn/LeNet5/build/benchmark-verilog-mill.json
 
   scala-smoke:
     runs-on: ubuntu-latest
