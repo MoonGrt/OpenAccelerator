@@ -16,7 +16,7 @@ batch-one MNIST Encoder:
 ```
 
 There is no dedicated, dimension-specific Transformer top. The compiler lowers
-the graph to IR ABI v4 descriptors and the generic `OpenAccelNetwork` scheduler
+the graph to IR ABI v10 descriptors and the generic `OpenAccelNetwork` scheduler
 executes the same DAG on every backend.
 
 ## Example portfolio
@@ -30,7 +30,20 @@ TinyTransformer and HybridTransformer use token-mean classification. Narrow
 attention variants were removed from the end-to-end portfolio; their arithmetic
 and graph corner cases remain covered by component and compiler tests.
 
+`tests/unit/component_network/network_text_encoder.json` is the smallest
+no-training text-style regression. Four token IDs pass through Embedding, a
+causal mask table, Q/K/V projections, RoPE, masked attention, residual
+addition, token mean and an int32 classifier. The same fixture and software
+golden run on all three HDL backends.
+
 ## Fixed-point rules
+
+Token embedding uses an int8 row-major table with shape
+`[vocab_size, embedding_dim]`. Input bytes are interpreted as unsigned token
+IDs. The generic executor maps each output element to one parameter-table read;
+out-of-range tokens produce zero in hardware and are rejected by the software
+golden model. The standalone stream component additionally exposes
+`token_error`; see [EMBEDDING_KV_INTERFACE.md](EMBEDDING_KV_INTERFACE.md).
 
 - Input pixels are non-negative signed int8 Q7. Internal activations and
   learned position values are signed int8 Q4.
@@ -38,10 +51,21 @@ and graph corner cases remain covered by component and compiler tests.
   signed int32 in the corresponding accumulator domain.
 - LayerNorm first computes an integer Q4 normalized value. Affine gamma is Q6,
   beta is Q4, and the output uses nearest-away rounding and int8 saturation.
+- Schema opcode `rms_norm` is also available on the generic DAG path. It omits
+  mean subtraction and beta, uses per-element Q6 gamma, clamps a zero RMS
+  denominator to one, and follows the same nearest-away/saturation rule.
 - Attention scores approximate `1/sqrt(8)` with a compile-time multiplier and
   right shift, then return to Q4.
 - Row Softmax subtracts the maximum and indexes the canonical 256-entry
   `round(exp(-d/16) * 32767)` LUT. Probabilities are unsigned Q0.7 in 0..127.
+- Schema opcode `masked_softmax` accepts an equal-shaped int8 mask as its
+  second input. Nonzero entries participate in max/sum; zero entries output
+  zero, and an all-zero row produces an all-zero probability row.
+- Schema opcode `rope` rotates adjacent feature pairs on the final axis. That
+  axis must be even. Two int32 parameter tensors store signed low-16-bit Q1.14
+  cosine and sine tables of length `last_dimension / 2`; the table broadcasts
+  across all leading dimensions. Products use nearest-away rounding before
+  int8 saturation.
 - Probability×V divides by 128 with nearest-away rounding. Residual Add
   saturates both positive and negative overflow. Final logits remain int32.
 

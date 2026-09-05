@@ -38,7 +38,8 @@ not a JSON parser.
 | Responsibility | Main source |
 | --- | --- |
 | Schema validation and neutral IR | `sw/runtime/config.py`, `sw/runtime/ir.py` |
-| Opcode definitions | `sw/runtime/opcodes.py` and each backend's `accel/NetworkOpcode.*` |
+| Opcode registry | `sw/runtime/opcodes.json` |
+| Opcode loader/generated definitions | `sw/runtime/opcodes.py`, each backend's `accel/NetworkOpcode.*`, and `OpenAccelOpcodePkg.sv` |
 | Runtime C API and stream driving | `sw/runtime/runtime.cpp`, `sw/include/openaccel/runtime.h` |
 | CLI and result-file format | `sw/launch.cpp` |
 | Model export and bit-exact golden | `sw/framework/` |
@@ -91,8 +92,9 @@ Add a new operator in this order:
 
 1. Define its integer arithmetic, tensor layout and ready/valid behavior in
    `docs/OPERATOR_INTERFACE.md`.
-2. Add one stable opcode in `sw/runtime/opcodes.py` and the two backend-local
-   `NetworkOpcode.scala` files. Never renumber an existing opcode.
+2. Add one stable opcode in `sw/runtime/opcodes.json`, then run
+   `python3 scripts/generate_opcodes.py`. Never renumber an existing opcode or
+   edit a generated backend definition by hand.
 3. Extend schema validation, shape inference and IR serialization.
 4. Implement the component independently in all three backend source trees.
 5. Connect it to the CNN mapper or DAG controller as appropriate.

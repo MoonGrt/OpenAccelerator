@@ -22,7 +22,7 @@ another backend's generated RTL.
   three CNN examples and two complete Transformer examples.
 - Committed int8 weights, int32 biases, power-of-two shifts, and a safe NPZ
   floating-point model.
-- All five committed models meet their accuracy gates on their complete
+- All seven committed models meet their accuracy gates on their complete
   10,000-image MNIST or CIFAR-10 test split.
 - Shared Verilator regression comparing every int32 logit and final class
   against the bit-exact NumPy golden model.
@@ -49,7 +49,7 @@ flowchart LR
     C --> LIB
     S --> LIB
     LIB --> RUN["sw/launch.cpp<br/>batch inference"]
-    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["five network regressions"]
+    GOLDEN["NumPy bit-exact<br/>golden model"] --> TEST["seven network regressions"]
     RUN --> TEST
 ```
 
@@ -78,7 +78,9 @@ OpenAccel/
 │   ├── cnn/                    # convolutional network regressions
 │   │   ├── LeNet5/             # default network configuration and parameters
 │   │   ├── DepthwiseCNN/       # depthwise/pointwise and HardSwish coverage
-│   │   └── SqueezeNet/         # Fire branches and channel Concat
+│   │   ├── SqueezeNet/         # Fire branches and channel Concat
+│   │   ├── ResidualCNN/        # residual Add and tensor lifetime coverage
+│   │   └── MobileNetBlock/     # BatchNorm and separable-convolution coverage
 │   ├── transformer/
 │   │   ├── TinyTransformer/    # two-head complete Encoder
 │   │   └── HybridTransformer/  # CIFAR-10 CNN/Transformer hybrid
@@ -86,7 +88,7 @@ OpenAccel/
 │       ├── transformer_ops/    # fixed-point Transformer arithmetic vectors
 │       ├── compiler/           # schema/IR/DAG rejection and lifetime tests
 │       ├── dag_runtime/        # minimal generated-DAG runtime regression
-│       └── component_network/  # ABI-v4 all-opcode generated-network fixture
+│       └── component_network/  # Current-ABI generated component fixtures
 ├── scripts/                    # build/configuration integration
 └── tools/                      # Kconfig and fixdep sources
 ```
@@ -138,13 +140,13 @@ Each HDL backend independently provides the same reusable building blocks:
 
 | Category | Choices |
 | --- | --- |
-| Arithmetic | signed int8/int32 MAC, power-of-two requantization, signed or unsigned saturation |
+| Arithmetic | signed int8/int32 MAC, int8×int4 and runtime mixed-precision dot products, canonical 2:4 sparse/dense fallback, power-of-two requantization and saturation |
 | Activation | Identity, ReLU, clipped ReLU/ReLU6, LeakyReLU, HardSwish, integer GELU approximation |
 | Convolution / dense | Standard, depthwise, pointwise, fully connected, parameterized tensor window buffer |
 | Pooling | 2x2 max, 2x2 average, global average |
-| Tensor | Add/multiply/max/min, Concat, Flatten, CHW/HWC conversion |
+| Tensor | broadcast Add/multiply/max/min, Concat, Flatten, rank-1..4 Permute/Transpose, CHW/HWC conversion |
 | Normalization | integer LayerNorm and affine LayerNorm with Q6 gamma/Q4 beta |
-| Transformer | blocked MatMul, row Softmax Q0.7, reshape/permute, residual Add and axis mean |
+| Transformer | blocked MatMul, row/masked Softmax Q0.7, RoPE, reshape/permute, residual Add and axis mean |
 | Flow control | parameterized ready/valid FIFO and backpressure-safe tensor streams |
 
 The expanded public library also includes group/dilated convolution, arbitrary
@@ -163,6 +165,9 @@ make operators BACKEND=chisel TOOL=mill
 make operators BACKEND=spinal TOOL=sbt
 make operators-all TOOL=mill
 make component COMPONENT=Softmax BACKEND=chisel TOOL=mill
+make component COMPONENT=MaskedSoftmax BACKEND=spinal TOOL=sbt
+make component COMPONENT=RotaryPositionEmbedding BACKEND=verilog
+make component COMPONENT=Sparse2of4DotProduct BACKEND=verilog
 make components BACKEND=verilog
 make components-all TOOL=mill
 ```
@@ -215,13 +220,20 @@ make run BACKEND=verilog WAVE=n
 make run BACKEND=chisel TOOL=mill WAVE=n
 make run BACKEND=spinal TOOL=sbt WAVE=n
 make run MODEL=DepthwiseCNN BACKEND=chisel TOOL=mill WAVE=n
+make run MODEL=DepthwiseCNN BACKEND=verilog \
+  NETWORK_DEPTHWISE_CHANNEL_LANES=4 WAVE=n
 make run MODEL=SqueezeNet BACKEND=spinal TOOL=mill WAVE=n
 make run MODEL=LeNet5 BACKEND=verilog \
   NETWORK_MAPPING=shared WAVE=n
 make run MODEL=TinyTransformer BACKEND=spinal TOOL=mill WAVE=n
 make run MODEL=HybridTransformer BACKEND=spinal TOOL=mill WAVE=n
-make networks BACKEND=verilog WAVE=n       # five models, one backend
-make networks-all TOOL=mill WAVE=n         # five models, all backends
+make networks BACKEND=verilog WAVE=n       # seven models, one backend
+make networks-all TOOL=mill WAVE=n         # seven models, all backends
+
+make run BACKEND=chisel BUILD_JOBS=8 WAVE=n # limit compilation to eight jobs
+make benchmark MODEL=LeNet5 BACKEND=verilog WAVE=n
+make cache-check MODEL=LeNet5 BACKEND=verilog
+python3 scripts/check_model_baselines.py       # verify all committed result hashes
 
 make -C hw/common systolic-array BACKEND=spinal TOOL=mill \
   ARRAY_TILE_M=4 ARRAY_TILE_N=4 ARRAY_GRID_M=2 ARRAY_GRID_N=3 \
@@ -230,20 +242,33 @@ make -C hw/common systolic-array BACKEND=spinal TOOL=mill \
 
 For configured networks, the build cache is keyed by backend, Scala tool, the
 first 16 characters of the canonical network SHA-256, IR ABI, CNN mapping and
-mapping ABI, matrix-array shape (`NETWORK_ARRAY_M/N/MAX_K`), and trace mode. The complete
+mapping ABI, matrix-array shape (`NETWORK_ARRAY_M/N/MAX_K`), convolution reduction lanes,
+depthwise channel lanes, and trace mode. The complete
 digest remains embedded for runtime validation. Parameter-only updates are
 checked at launch time and do not rebuild RTL. Standalone array-component
-builds remain separated by backend, tile/grid shape, and trace mode. Repeating an unchanged `make run`
-reuses generated RTL and the Verilator static library.
+builds remain separated by backend, tile/grid shape, and trace mode. Repeating
+an unchanged `make run` reuses generated RTL and the Verilator static library.
 
-For the three models under `tests/cnn`, `NETWORK_MAPPING=structural` generates a
-stable instance for every node (`u_n00_*`, `u_n01_*`, ...), tensor buffers and
-static dependency wiring. `NETWORK_MAPPING=shared` preserves the same graph
-and buffers but creates at most one engine for each operator family, using the
-lowest ready node ID for deterministic arbitration. Neither mode emits the
-generic descriptor package or a global `node_index` opcode loop. `auto` reads
-the Kconfig choice and defaults to `structural`; Transformer models always use
-`generic`.
+Configuration-driven Chisel and SpinalHDL builds use a lean Scala module that
+compiles only the network elaboration sources; standalone components keep
+using the full backend module. Verilator C++ is split for parallel compilation
+and optimized for repeated inference. Its static-library build is tracked per
+object, so changing only the runtime no longer recompiles the RTL model.
+`BUILD_JOBS` defaults to the logical CPU count reported by `nproc`; override it
+with a lower value when memory is limited. Use `WAVE=n` for performance runs
+because VCD dumping is kept out of the non-trace cache.
+
+For the three models under `tests/cnn`, the structure compiler assigns every
+node a stable instance name (`u_n00_*`, `u_n01_*`, ...), component type, tensor
+buffer, and dependency set. `NETWORK_MAPPING=shared` also emits one
+lowest-node-ID arbitration contract per operator family. All three backends
+consume this graph directly. Chisel and SpinalHDL elaborate native
+dependency-driven node controllers: structural builds create one controller
+per graph node, while shared builds create one controller per operator family
+plus zero-copy view controllers. Neither Scala CNN path uses the generic
+`nodeIndex` descriptor loop. Their arithmetic and parameter-memory components
+remain native to each language. `auto` reads the Kconfig choice and defaults
+to `structural`; Transformer models continue to use `generic`.
 
 ## Waveforms
 
@@ -254,12 +279,18 @@ make run BACKEND=verilog WAVE=y
 make wave
 ```
 
+Waveform generation defaults to off because tracing materially slows long RTL
+simulations. An existing `.config` keeps its selected value until reconfigured.
+`make wave` only opens an existing VCD and never reruns simulation. If the
+selected model has no waveform yet, it exits with the exact `make run ...
+WAVE=y` command to run first.
+
 The generated runtime writes the trace below the selected categorized model
 directory, for example `tests/cnn/LeNet5/build/OpenAccelNetwork.vcd` or
 `tests/transformer/TinyTransformer/build/OpenAccelNetwork.vcd`;
 the component-level array regression writes its trace under
-`hw/build/wave/<backend>/`. The top-level `wave` target runs the selected
-network simulation and then opens its trace with GTKWave.
+`hw/build/wave/<backend>/`. The top-level `wave` target opens the selected
+network trace with GTKWave without invoking the simulator.
 
 ## Software model
 
@@ -272,6 +303,8 @@ its own directory:
 | LeNet5 | 98.97% | 98.96% |
 | DepthwiseCNN | 97.85% | 97.81% |
 | SqueezeNet | 46.23% | 44.30% |
+| ResidualCNN | 98.59% | 98.57% |
+| MobileNetBlock | 98.45% | 98.29% |
 | TinyTransformer | 95.07% | 93.92% |
 | HybridTransformer | 46.52% | 43.76% |
 
