@@ -3,6 +3,7 @@
 
 import copy
 import hashlib
+import importlib.util
 import json
 import subprocess
 import sys
@@ -945,6 +946,18 @@ def main():
         raise AssertionError("mismatched manifest accepted")
 
     assert all(len(network_sha(config)) == 64 for config in configs)
+
+    # The normal compiler/IR regression deliberately has no PyTorch dependency.
+    # FX exporter coverage is exercised when a development or training
+    # environment provides PyTorch, but must not make lightweight CI fail.
+    if importlib.util.find_spec("torch") is None:
+        print("PyTorch FX exporter tests: SKIP (torch is not installed)")
+        print(
+            "schema-v2 compiler tests: PASS "
+            f"({len(OPCODE_NAMES)} registered opcodes, CNN structural/shared mapping, "
+            "DAG/lifetime/manifest rejection)"
+        )
+        return
 
     with tempfile.TemporaryDirectory() as temporary:
         result, output = run_configure(

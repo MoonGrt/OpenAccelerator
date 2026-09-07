@@ -194,7 +194,7 @@ The archive directly contains the generated model, Verilator runtime, and C
 wrapper object files; it does not embed another archive. It is stored at:
 
 ```text
-sw/build/lib/<backend>/<tool>/<network-key>/<trace>/libopenaccel.a
+sw/build/lib/<backend>/<tool>/<network-key>/<trace>/<verilator-version>/libopenaccel.a
 ```
 
 RTL and the library rebuild only when the network or backend implementation

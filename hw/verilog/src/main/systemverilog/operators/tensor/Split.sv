@@ -29,8 +29,9 @@ module Split #(
 
   assign input_ready = output_ready[selected_output];
   generate
-    for (genvar output_port = 0; output_port < OUTPUTS; output_port = output_port + 1)
+    for (genvar output_port = 0; output_port < OUTPUTS; output_port = output_port + 1) begin : gen_output_data
       assign output_data[output_port*DATA_WIDTH +: DATA_WIDTH] = input_data;
+    end
   endgenerate
 
   always @(*) begin

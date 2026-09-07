@@ -106,13 +106,16 @@ RTL_READY := $(if $(filter cnn,$(NETWORK_KIND)),$(HIERARCHY_STAMP),$(RTL_STAMP))
 RTL_DIR := $(OPENACCEL_HOME)/hw/build/rtl/$(HDL_BACKEND)/network-$(NETWORK_IMPL)/$(TOOL)/$(NETWORK_KEY)
 RTL_FILELIST := $(META_DIR)/$(HDL_BACKEND).f
 MAPPING_CHECKER := $(OPENACCEL_HOME)/scripts/check_mapping_hierarchy.py
-LIB_DIR := $(BUILD)/lib/$(HDL_BACKEND)/$(TOOL)/$(NETWORK_KEY)/$(TRACE_MODE)
-OBJ := $(LIB_DIR)/obj
-LIB := $(LIB_DIR)/libopenaccel.a
-BIN_DIR := $(BUILD)/bin/$(HDL_BACKEND)/$(TOOL)/$(NETWORK_KEY)/$(TRACE_MODE)
-LAUNCH := $(BIN_DIR)/openaccel-launch
 VERILATOR_ROOT := $(shell verilator --getenv VERILATOR_ROOT)
 VERILATOR_INCLUDE := $(VERILATOR_ROOT)/include
+VERILATOR_VERSION := $(word 2,$(shell verilator --version 2>/dev/null))
+VERILATOR_MAJOR := $(word 1,$(subst ., ,$(VERILATOR_VERSION)))
+VERILATOR_CACHE_KEY := v$(subst .,_,$(VERILATOR_VERSION))
+LIB_DIR := $(BUILD)/lib/$(HDL_BACKEND)/$(TOOL)/$(NETWORK_KEY)/$(TRACE_MODE)/$(VERILATOR_CACHE_KEY)
+OBJ := $(LIB_DIR)/obj
+LIB := $(LIB_DIR)/libopenaccel.a
+BIN_DIR := $(BUILD)/bin/$(HDL_BACKEND)/$(TOOL)/$(NETWORK_KEY)/$(TRACE_MODE)/$(VERILATOR_CACHE_KEY)
+LAUNCH := $(BIN_DIR)/openaccel-launch
 TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)
 TOP_PARAMETERS := $(if $(filter verilog,$(HDL_BACKEND)),-GACTIVATION_BANKS=$(NETWORK_ACTIVATION_BANKS) -GPARAMETER_BANKS=$(NETWORK_PARAMETER_BANKS),)
 ifeq ($(HDL_BACKEND),chisel)
@@ -132,6 +135,9 @@ VERILATED_MAKE := $(OBJ)/VOpenAccelNetwork.mk
 VERILATED_ARCHIVE := $(OBJ)/VOpenAccelNetwork__ALL.a
 RUNTIME_OBJECT := $(OBJ)/runtime.o
 VERILATED_OBJECT := $(OBJ)/verilated.o
+# Verilator 5 moved VlThreadPool out of verilated.cpp. Verilator 4 ships the
+# same source file, but it may only be compiled for explicitly threaded models.
+VERILATED_THREADS_OBJECT := $(if $(filter-out 0 1 2 3 4,$(VERILATOR_MAJOR)),$(OBJ)/verilated_threads.o,)
 BACKEND_BUILD_SOURCES := $(OPENACCEL_HOME)/hw/$(HDL_BACKEND)/Makefile
 ifeq ($(HDL_BACKEND),verilog)
   BACKEND_SOURCES := $(BACKEND_BUILD_SOURCES) \
@@ -279,17 +285,24 @@ $(VERILATED_OBJECT): $(VERILATOR_INCLUDE)/verilated.cpp $(VERILATED_MAKE)
 	$(CXX) -std=c++17 -O2 -DVM_TRACE=$(TRACE_VALUE) -I$(VERILATOR_INCLUDE) \
 	  -I$(VERILATOR_INCLUDE)/vltstd -c $(VERILATOR_INCLUDE)/verilated.cpp -o $@
 
+ifneq ($(VERILATED_THREADS_OBJECT),)
+$(VERILATED_THREADS_OBJECT): $(VERILATOR_INCLUDE)/verilated_threads.cpp $(VERILATED_MAKE)
+	$(CXX) -std=c++17 -O2 -DVM_TRACE=$(TRACE_VALUE) -I$(VERILATOR_INCLUDE) \
+	  -I$(VERILATOR_INCLUDE)/vltstd -c $(VERILATOR_INCLUDE)/verilated_threads.cpp -o $@
+endif
+
 ifeq ($(WAVE),y)
 $(TRACE_OBJECT): $(VERILATOR_INCLUDE)/verilated_vcd_c.cpp $(VERILATED_MAKE)
 	$(CXX) -std=c++17 -O2 -DVM_TRACE=1 -I$(VERILATOR_INCLUDE) -I$(VERILATOR_INCLUDE)/vltstd \
 	  -c $(VERILATOR_INCLUDE)/verilated_vcd_c.cpp -o $@
 endif
 
-$(LIB): $(VERILATED_ARCHIVE) $(RUNTIME_OBJECT) $(VERILATED_OBJECT) $(TRACE_OBJECT)
+$(LIB): $(VERILATED_ARCHIVE) $(RUNTIME_OBJECT) $(VERILATED_OBJECT) \
+  $(VERILATED_THREADS_OBJECT) $(TRACE_OBJECT)
 	@mkdir -p $(dir $@)
 	@rm -f $@
 	$(AR) rcs $@ $(OBJ)/VOpenAccelNetwork*.o $(RUNTIME_OBJECT) \
-	  $(VERILATED_OBJECT) $(TRACE_OBJECT)
+	  $(VERILATED_OBJECT) $(VERILATED_THREADS_OBJECT) $(TRACE_OBJECT)
 
 library: preflight $(LIB)
 

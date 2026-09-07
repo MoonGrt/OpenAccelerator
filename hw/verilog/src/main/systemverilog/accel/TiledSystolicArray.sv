@@ -168,12 +168,12 @@ module TiledSystolicArray #(
   reg array_a_valid [0:LANES-1][0:TILE_M-1];
   reg signed [7:0] array_b_top [0:LANES-1][0:TILE_N-1];
   reg array_b_valid [0:LANES-1][0:TILE_N-1];
-  /* verilator lint_on UNOPTFLAT */
   reg array_clear [0:LANES-1];
   wire signed [7:0] array_a_right [0:LANES-1][0:TILE_M-1];
   wire array_a_valid_right [0:LANES-1][0:TILE_M-1];
   wire signed [7:0] array_b_bottom [0:LANES-1][0:TILE_N-1];
   wire array_b_valid_bottom [0:LANES-1][0:TILE_N-1];
+  /* verilator lint_on UNOPTFLAT */
   wire signed [31:0] array_result
     [0:LANES-1][0:TILE_M-1][0:TILE_N-1];
 

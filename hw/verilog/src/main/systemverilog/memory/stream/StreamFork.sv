@@ -11,7 +11,11 @@ module StreamFork #(parameter integer DATA_WIDTH=8, parameter integer OUTPUTS=2)
   integer port;
   assign input_ready = pending == 0;
   assign output_valid = pending;
-  generate for (genvar p=0;p<OUTPUTS;p=p+1) assign output_data[p*DATA_WIDTH +: DATA_WIDTH]=data; endgenerate
+  generate
+    for (genvar p = 0; p < OUTPUTS; p = p + 1) begin : gen_output_data
+      assign output_data[p*DATA_WIDTH +: DATA_WIDTH] = data;
+    end
+  endgenerate
   always @(posedge clk) begin
     if (reset) pending<=0;
     else begin

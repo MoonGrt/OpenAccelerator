@@ -2,7 +2,9 @@
 # BACKEND_NAME, BUILD, WAVE_DIR, DESIGN, SHAPE_KEY, RTL_PREREQUISITE,
 # SIM_RTL, DRIVER, VERILATOR_PARAMS and DRIVER_FLAGS.
 TRACE_MODE := $(if $(filter y,$(WAVE)),trace,notrace)
-CACHE_DIR := $(BUILD)/verilated/$(BACKEND_NAME)/$(DESIGN)/$(SHAPE_KEY)/$(TRACE_MODE)
+VERILATOR_VERSION := $(word 2,$(shell verilator --version 2>/dev/null))
+VERILATOR_CACHE_KEY := v$(subst .,_,$(VERILATOR_VERSION))
+CACHE_DIR := $(BUILD)/verilated/$(BACKEND_NAME)/$(DESIGN)/$(SHAPE_KEY)/$(TRACE_MODE)/$(VERILATOR_CACHE_KEY)
 OBJ := $(CACHE_DIR)/obj
 SIM := $(OBJ)/V$(TOP)
 TRACE_FLAGS := $(if $(filter y,$(WAVE)),--trace,)

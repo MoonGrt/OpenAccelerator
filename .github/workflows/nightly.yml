@@ -8,6 +8,7 @@ on:
 jobs:
   full-regression:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -17,18 +18,24 @@ jobs:
           - backend: verilog
             tool: sbt
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
       - run: pip install numpy
       - run: sudo apt-get update && sudo apt-get install -y verilator
-      - uses: coursier/cache-action@v6
-      - run: curl -L https://github.com/com-lihaoyi/mill/releases/download/1.1.2/1.1.2 -o /usr/local/bin/mill && chmod +x /usr/local/bin/mill
+      - uses: coursier/cache-action@v8
+      - name: Install Mill
+        run: |
+          sudo curl --fail --show-error --silent --location \
+            https://repo1.maven.org/maven2/com/lihaoyi/mill-dist/1.1.2/mill-dist-1.1.2.exe \
+            --output /usr/local/bin/mill
+          sudo chmod +x /usr/local/bin/mill
+          mill --no-server --version
       - run: python3 tests/data/download.py all
       - run: make networks BACKEND=${{ matrix.backend }} TOOL=${{ matrix.tool }} WAVE=n
       - run: make -C hw/common components BACKEND=${{ matrix.backend }} TOOL=${{ matrix.tool }}
