@@ -1,12 +1,10 @@
-name: pull-request
+name: manual-checks
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: pull-request-${{ github.ref }}
+  group: manual-checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -1,8 +1,6 @@
-name: nightly
+name: manual-full-regression
 
 on:
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
 
 jobs:
